@@ -139,11 +139,38 @@ rules:
   - id: php-reflected-xss
     languages: [php]
     severity: WARNING
-    message: Datos de la petición se imprimen en la respuesta sin escapar (XSS reflejado).
+    message: Datos de la petición se imprimen en la respuesta sin pasar por ninguna función de escape (XSS reflejado).
     metadata:
       title: Cross-site scripting reflejado
       cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
       confidence: MEDIUM
+      remediation: Escapa la salida con htmlspecialchars($x, ENT_QUOTES, 'UTF-8') o la función de escape del framework.
+    options:
+      taint_assume_safe_functions: true
+      taint_assume_safe_indexes: true
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sinks:
+      - pattern-either:
+          - pattern: echo ...;
+          - pattern: print(...);
+          - pattern: printf(...);
+
+  - id: php-reflected-xss-indirecto
+    languages: [php]
+    severity: WARNING
+    message: >-
+      Datos de la petición llegan a la respuesta después de pasar por funciones intermedias (posible XSS).
+      Revisa si alguna de esas funciones escapa la salida.
+    metadata:
+      title: Posible cross-site scripting (flujo indirecto)
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: LOW
       remediation: Escapa la salida con htmlspecialchars($x, ENT_QUOTES, 'UTF-8') o usa un motor de plantillas con autoescape.
     mode: taint
     pattern-sources:
@@ -164,6 +191,16 @@ rules:
           - pattern: shell_exec(...)
           - pattern: exec(...)
           - pattern: system(...)
+      # Funciones de escape propias de cada framework (htmlescape de GLPI, s() de Moodle, e() de Laravel…):
+      # todo lo que pase por una función con "escape", "encode", "sanitize", etc. en su nombre
+      - patterns:
+          - pattern-either:
+              - pattern: $FN(...)
+              - pattern: $CLS::$FN(...)
+              - pattern: $OBJ->$FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: (?i)^(.*(escape|encode|sanitiz|clean|quote|purif|strip|htmlentit|htmlspecial).*|s|p|e|esc_.*)$
     pattern-sinks:
       - pattern-either:
           - pattern: echo ...;

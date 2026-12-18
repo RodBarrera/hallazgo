@@ -44,6 +44,16 @@ class Confirma(Confirm):
         raise InvalidResponse(self.validate_error_message)
 
 
+CWE_NAMES = {
+    "CWE-79": "XSS", "CWE-89": "Inyección SQL", "CWE-78": "Inyección de comandos", "CWE-77": "Inyección de comandos",
+    "CWE-94": "Inyección de código", "CWE-95": "eval", "CWE-22": "Recorrido de rutas", "CWE-98": "Inclusión de archivos",
+    "CWE-502": "Deserialización", "CWE-918": "SSRF", "CWE-601": "Redirección abierta", "CWE-352": "CSRF",
+    "CWE-284": "Control de acceso", "CWE-285": "Autorización", "CWE-862": "Falta de autorización",
+    "CWE-863": "Autorización incorrecta", "CWE-639": "IDOR", "CWE-287": "Autenticación", "CWE-200": "Exposición de información",
+    "CWE-434": "Subida de archivos", "CWE-1336": "Inyección de plantillas", "CWE-611": "XXE", "CWE-798": "Credenciales embebidas",
+    "CWE-269": "Privilegios", "CWE-640": "Recuperación de contraseña", "CWE-613": "Sesión", "CWE-20": "Validación de entrada",
+}
+
 SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
 FOLLOW_UPS = (7, 14, 30)
 
@@ -94,6 +104,7 @@ def scan(
     no_osv: bool = typer.Option(False, "--no-osv", help="No consultar OSV.dev para dependencias (modo sin red)"),
     no_cruzar: bool = typer.Option(False, "--no-cruzar", help="No cruzar con vulnerabilidades ya publicadas del proyecto"),
     refrescar: bool = typer.Option(False, "--refrescar", help="Ignorar la caché de vulnerabilidades conocidas"),
+    sin_historial: bool = typer.Option(False, "--sin-historial", help="No descargar el historial de git para el cruce"),
     as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
 ):
     """Analiza un proyecto, lo cruza con sus vulnerabilidades ya publicadas y guarda los candidatos."""
@@ -120,7 +131,7 @@ def scan(
                             detectors=[d.name for d in detectors], findings=findings,
                             discarded=discarded, errors=errors)
         if cfg.cruzar_conocidas and not no_cruzar:
-            _cross_known(result, path, cfg, refrescar)
+            _cross_known(result, path, cfg, refrescar, sin_historial)
         result.finished = datetime.now()
         saved = store.save_scan(result)
 
@@ -138,11 +149,13 @@ def scan(
     console.print("Siguiente paso: [bold]hallazgo triage[/bold] para confirmar o descartar candidatos.")
 
 
-def _cross_known(result: ScanResult, path: Path, cfg, refresh: bool) -> None:
+def _cross_known(result: ScanResult, path: Path, cfg, refresh: bool, sin_historial: bool = False) -> None:
     """Descarga los avisos publicados del proyecto y marca los hallazgos que coinciden."""
     repo = known_mod.repo_from(result.project.source, path)
     with console.status("Buscando vulnerabilidades ya publicadas del proyecto (GitHub, OSV, NVD)…"):
-        advisories, errs = known_mod.collect(repo, path, result.project.commit, cfg.data_dir / "cache", refresh)
+        advisories, errs, notes = known_mod.collect(repo, path, result.project.commit, cfg.data_dir / "cache",
+                                                    refresh, history=cfg.historial_git and not sin_historial)
+        result.known_notes = notes
         known_mod.match(result.findings, advisories, prefix=known_mod.repo_prefix(path))
         if repo:
             try:
@@ -197,6 +210,8 @@ def _print_findings(result: ScanResult) -> None:
     console.print(Panel(head, title="Resultado"))
     if result.known_note:
         console.print(f"[dim]Nota: {result.known_note}[/dim]")
+    for n in result.known_notes:
+        console.print(f"[dim]Nota: {n}[/dim]")
     if result.known_failed:
         console.print(Panel(
             "No se pudo consultar: [bold]" + ", ".join(result.known_failed) + "[/bold]. "
@@ -429,47 +444,112 @@ def status(
 @app.command("conocidas")
 def conocidas(
     target: str = typer.Argument(..., help="URL del repositorio o carpeta local con git"),
+    desde: Optional[int] = typer.Option(None, "--desde", help="Solo avisos publicados desde este año, ej. 2024"),
+    cwe: Optional[str] = typer.Option(None, "--cwe", help="Solo este tipo de falla, ej. CWE-89 o 89"),
+    todos: bool = typer.Option(False, "--todos", help="Listar todos los avisos (por defecto, los 25 más recientes)"),
+    archivos: bool = typer.Option(False, "--archivos", help="Mostrar los archivos que cambió cada corrección"),
+    out: Optional[Path] = typer.Option(None, "--out", help="Guardar la lista completa en Markdown (.md)"),
     refrescar: bool = typer.Option(False, "--refrescar", help="Ignorar la caché (24 h)"),
-    archivos: bool = typer.Option(False, "--archivos", help="Clonar y listar los archivos que cambió cada corrección"),
+    sin_historial: bool = typer.Option(False, "--sin-historial", help="No usar el historial de git"),
     as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
 ):
     """Lista las vulnerabilidades ya publicadas de un proyecto, antes de analizarlo."""
+    from collections import Counter
+
+    from .source import is_url
     cfg = load_config()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    from .source import is_url
+    history = cfg.historial_git and not sin_historial
 
     def run(path, commit, source):
         repo = known_mod.repo_from(source, path)
-        with console.status("Consultando GitHub, OSV y NVD…"):
-            return repo, *known_mod.collect(repo, path, commit, cfg.data_dir / "cache", refrescar,
-                                            with_files=path is not None)
+        with console.status("Consultando GitHub, OSV y NVD, y revisando el historial de git…"):
+            return (repo, *known_mod.collect(repo, path, commit, cfg.data_dir / "cache", refrescar,
+                                             with_files=True, history=history))
 
-    if is_url(target) and not archivos:
-        repo, advisories, errs = run(None, None, target)
+    if is_url(target):
+        repo, advisories, errs, notes = run(None, None, target)
     else:
         with checkout(target) as (path, info):
-            repo, advisories, errs = run(path, info.commit, info.source)
+            repo, advisories, errs, notes = run(path, info.commit, info.source)
 
     advisories.sort(key=lambda a: a.published, reverse=True)
     if as_json:
         print(json.dumps([a.model_dump() for a in advisories], indent=2, ensure_ascii=False))
         return
-    title = f"Vulnerabilidades publicadas de {repo.slug if repo else target}: {len(advisories)}"
-    t = Table(title=title, show_lines=True)
+
+    total = len(advisories)
+    sel = advisories
+    if desde:
+        sel = [a for a in sel if a.published[:4].isdigit() and int(a.published[:4]) >= desde]
+    if cwe:
+        want = cwe.upper() if cwe.upper().startswith("CWE-") else f"CWE-{cwe}"
+        sel = [a for a in sel if want in a.cwe]
+
+    # --- resumen
+    name = repo.slug if repo else target
+    with_fix = sum(1 for a in advisories if a.fix_commits)
+    with_cwe = sum(1 for a in advisories if a.cwe)
+    from_hist = sum(1 for a in advisories if "historial" in a.fix_evidence and "aviso" not in a.fix_evidence)
+    by_src = Counter(a.source for a in advisories)
+    pct = (lambda n: f"{(100 * n // total) if total else 0} %")
+    head = (f"[bold]{name}[/bold]: {total} avisos publicados  "
+            f"({', '.join(f'{v} {k}' for k, v in by_src.most_common())})\n"
+            f"Con commit de corrección: [bold]{with_fix}[/bold] ({pct(with_fix)})"
+            + (f", {from_hist} encontrados en el historial de git" if from_hist else "")
+            + f"   Con CWE: {with_cwe} ({pct(with_cwe)})")
+    console.print(Panel(head, title="Vulnerabilidades conocidas"))
+
+    if advisories:
+        years = Counter(a.published[:4] for a in advisories if a.published[:4].isdigit())
+        top = Counter(c for a in advisories for c in a.cwe).most_common(6)
+        ty = Table(title="Por año", show_header=False, box=None, padding=(0, 2))
+        for y in sorted(years, reverse=True)[:6]:
+            ty.add_row(y, str(years[y]), "▇" * max(1, round(20 * years[y] / max(years.values()))))
+        tc = Table(title="Tipos de falla más frecuentes", show_header=False, box=None, padding=(0, 2))
+        for c, n in top:
+            tc.add_row(c, str(n), CWE_NAMES.get(c, ""))
+        from rich.columns import Columns
+        console.print(Columns([ty, tc], padding=(0, 6)))
+
+    # --- lista
+    shown = sel if (todos or out) else sel[:25]
+    t = Table(show_lines=False, expand=False)
     t.add_column("Publicado", no_wrap=True)
-    t.add_column("ID", overflow="fold")
-    t.add_column("CWE", overflow="fold")
-    t.add_column("Resumen", overflow="fold", ratio=3)
-    t.add_column("Corrección", overflow="fold", ratio=2)
-    for a in advisories:
-        ids = a.cve or a.id
-        if a.cve and a.id != a.cve:
-            ids += f"\n[dim]{a.id}[/dim]"
-        fix = ", ".join(c[:10] for c in a.fix_commits[:3]) or "[dim]sin commit enlazado[/dim]"
-        if a.fixed_files:
-            fix += "\n[dim]" + "\n".join(a.fixed_files[:4]) + ("\n…" if len(a.fixed_files) > 4 else "") + "[/dim]"
-        t.add_row(a.published or "—", ids, ", ".join(a.cwe) or "—", (a.summary or a.details)[:220], fix)
-    console.print(t)
+    t.add_column("ID", no_wrap=True)
+    t.add_column("CWE", no_wrap=True)
+    t.add_column("Resumen", overflow="ellipsis", no_wrap=True, max_width=34 if archivos else 60)
+    t.add_column("Commit", no_wrap=True)
+    if archivos:
+        t.add_column("Archivos corregidos", overflow="fold", min_width=34)
+    for a in shown:
+        mark = ("[green]✓ " + "+".join(a.fix_evidence) + "[/green]") if a.fix_commits else "[dim]—[/dim]"
+        row = [a.published or "—", a.cve or a.id, ",".join(a.cwe[:2]) or "—", (a.summary or a.details).replace("\n", " "), mark]
+        if archivos:
+            row.append("\n".join(a.fixed_files[:3]) + (f"\n… y {len(a.fixed_files) - 3} más" if len(a.fixed_files) > 3 else ""))
+        t.add_row(*row)
+    if not out:
+        console.print(t)
+        if len(sel) > len(shown):
+            console.print(f"[dim]Mostrando {len(shown)} de {len(sel)}. Usa --todos, --desde AÑO o --cwe CWE-89, "
+                          "o guarda la lista completa con --out avisos.md[/dim]")
+    else:
+        lines = [f"# Vulnerabilidades publicadas de {name}", "",
+                 f"{total} avisos · {with_fix} con commit de corrección · {with_cwe} con CWE", "",
+                 "| Publicado | ID | Alias | CWE | Resumen | Commit | Archivos corregidos |",
+                 "| --- | --- | --- | --- | --- | --- | --- |"]
+        esc = lambda x: str(x).replace("|", "\\|").replace("\n", " ")
+        for a in shown:
+            link = f"[{a.cve or a.id}]({a.url})" if a.url else (a.cve or a.id)
+            alias = ", ".join(x for x in [a.id, *a.aliases] if x != (a.cve or a.id))
+            commits = ", ".join(c[:10] for c in a.fix_commits[:3]) or "—"
+            lines.append(f"| {a.published or '—'} | {link} | {esc(alias)} | {', '.join(a.cwe) or '—'} | "
+                         f"{esc((a.summary or a.details)[:160])} | {commits} | {esc(', '.join(a.fixed_files[:6]))} |")
+        out.write_text("\n".join(lines) + "\n")
+        console.print(f"[green]Lista completa ({len(shown)} avisos) guardada en[/green] {out}")
+
+    for n in notes:
+        console.print(f"[dim]Nota: {n}[/dim]")
     for e in errs:
         console.print(f"[red]Error[/red] {e.splitlines()[0]}")
     if errs:

@@ -28,6 +28,9 @@ secretos = true
 # Cruzar los hallazgos con vulnerabilidades ya publicadas del proyecto (GitHub, OSV, NVD).
 # Opcional: exporta GITHUB_TOKEN y NVD_API_KEY para evitar los límites de las APIs.
 cruzar_conocidas = true
+# Descargar el historial de git (sin el contenido de los archivos) para encontrar los commits que
+# corrigieron cada aviso. Se guarda en .hallazgo/cache/git/ y se reutiliza.
+historial_git = true
 # Configs Semgrep extra además de las reglas propias (requieren internet), ej. ["p/owasp-top-ten"]
 semgrep_extra = []
 """
@@ -55,6 +58,7 @@ class Config:
     osv: bool = True
     secretos: bool = True
     cruzar_conocidas: bool = True
+    historial_git: bool = True
     semgrep_extra: list[str] = field(default_factory=list)
 
     @property
@@ -98,5 +102,6 @@ def load_config(root: Path | None = None) -> Config:
         osv=bool(d.get("osv", True)),
         secretos=bool(d.get("secretos", True)),
         cruzar_conocidas=bool(d.get("cruzar_conocidas", True)),
+        historial_git=bool(d.get("historial_git", True)),
         semgrep_extra=list(d.get("semgrep_extra", [])),
     )

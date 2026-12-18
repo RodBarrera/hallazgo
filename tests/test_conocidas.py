@@ -182,3 +182,77 @@ def test_repo_desde_subcarpeta(tmp_path):
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/odoo/odoo.git"], check=True)
     assert known.repo_from(str(sub), sub) == known.parse_repo("https://github.com/odoo/odoo")
     assert known.repo_prefix(sub) == "addons/modulo/"
+
+
+# ---------------------------------------------------------------- v0.3: historial de git y base global
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                   check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo_con_historial(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git no instalado")
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    (origin / "a.php").write_text("<?php echo 1;")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "inicio")
+    (origin / "ajax").mkdir()
+    (origin / "ajax" / "map.php").write_text("<?php // corregido")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "Merge pull request from GHSA-gcj4-2cp3-6h5j")
+    (origin / "b.php").write_text("<?php")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "`GHSA-fgmj-fm8m-jvvx` is not applicable in this project")
+    (origin / "CHANGELOG.md").write_text("x")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm",
+                                    "Release 1.2: GHSA-aaaa-bbbb-cccc GHSA-cccc-dddd-ffff GHSA-gggg-hhhh-jjjj CVE-2024-1111")
+    (origin / "c.php").write_text("<?php")
+    _git(origin, "add", "."); _git(origin, "commit", "-qm", "Fix SQL injection (cve-2023-4444)")
+    return origin
+
+
+def test_norm_id():
+    assert known.norm_id("ghsa-GCJ4-2cp3-6H5J") == "GHSA-gcj4-2cp3-6h5j"
+    assert known.norm_id("cve-2023-4444") == "CVE-2023-4444"
+
+
+def test_historial_indexa_correcciones(repo_con_historial, tmp_path):
+    h = known.History(known.RepoRef("github.com", "acme", "app"), tmp_path / "cache")
+    h.repo = type("R", (), {"url": str(repo_con_historial), "host": "github.com", "owner": "acme", "name": "app"})()
+    assert h.ensure()
+    idx = h.index()
+    assert "GHSA-gcj4-2cp3-6h5j" in idx and "CVE-2023-4444" in idx
+    assert "GHSA-fgmj-fm8m-jvvx" not in idx          # "not applicable"
+    assert "GHSA-aaaa-bbbb-cccc" not in idx          # nota de versión con muchos IDs
+    assert h.files(idx["GHSA-gcj4-2cp3-6h5j"][0]) == ["ajax/map.php"]
+
+
+def test_collect_completa_con_historial_y_api_global(repo_con_historial, tmp_path, monkeypatch):
+    repo = known.RepoRef("github.com", "acme", "app")
+    monkeypatch.setattr(known.RepoRef, "url", property(lambda self: str(repo_con_historial)))
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setattr(known.KnownSources, "github", lambda self, r: [
+        KnownAdvisory(id="GHSA-gcj4-2cp3-6h5j", source="github", summary="SQLi en mapa"),
+        KnownAdvisory(id="GHSA-zzzz-zzzz-zzzz", source="github", summary="otro")])
+    monkeypatch.setattr(known.KnownSources, "nvd", lambda self, r: [])
+    monkeypatch.setattr(known.KnownSources, "github_global", lambda self, g: {
+        "references": [], "cve_id": "CVE-2024-9999", "cwes": ["CWE-89"]} if g.startswith("GHSA-gcj4") else None)
+    advs, errs, notes = known.collect(repo, None, None, tmp_path / "cache")
+    a = next(x for x in advs if x.id == "GHSA-gcj4-2cp3-6h5j")
+    assert a.cwe == ["CWE-89"] and "CVE-2024-9999" in a.aliases
+    assert a.fix_evidence == ["historial"] and a.fixed_files == ["ajax/map.php"]
+    assert any("historial" in n for n in notes) and not errs
+
+    f = finding("ajax/map.php", ["CWE-89"])
+    known.match([f], advs)
+    assert f.known_matches[0].level == "probable"
+
+
+def test_sin_token_avisa_en_notas(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(known.KnownSources, "github", lambda self, r: [KnownAdvisory(id="GHSA-q", source="github")])
+    monkeypatch.setattr(known.KnownSources, "nvd", lambda self, r: [])
+    _, _, notes = known.collect(known.RepoRef("github.com", "a", "b"), None, None, tmp_path, history=False)
+    assert any("GITHUB_TOKEN" in n for n in notes)

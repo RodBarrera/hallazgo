@@ -49,16 +49,21 @@ class SemgrepDetector:
         exe = str(local) if local.exists() else shutil.which("semgrep")
         if not exe:
             raise RuntimeError("semgrep no está instalado (pipx install semgrep)")
-        cmd = [exe, "scan", "--json", "--quiet", "--metrics=off", "--disable-version-check",
-               "--config", str(rules_dir())]
+        base = [exe, "scan", "--json", "--quiet", "--metrics=off", "--disable-version-check",
+                "--config", str(rules_dir())]
         for c in self.extra:
-            cmd += ["--config", c]
+            base += ["--config", c]
+        # Dentro de un repo git, Semgrep aplica su .semgrepignore por defecto, que omite carpetas
+        # como tests/ aunque sean justo lo que se pidió analizar. Hallazgo hace sus propias
+        # exclusiones (hallazgo.toml → triage), así que se desactiva y se excluye solo lo pesado.
         heavy = []
         for pat in HEAVY_DIRS:
             heavy += ["--exclude", pat]
-        proc = subprocess.run([*cmd, IGNORE_FLAG, *heavy, str(root)], capture_output=True, text=True, timeout=self.timeout)
+        proc = subprocess.run([*base, IGNORE_FLAG, *heavy, str(root)],
+                              capture_output=True, text=True, timeout=self.timeout)
         if proc.returncode > 1 and IGNORE_FLAG in proc.stderr:
-            proc = subprocess.run([*cmd, *heavy, str(root)], capture_output=True, text=True, timeout=self.timeout)
+            # Versión de Semgrep sin esa opción experimental: repetir sin ella
+            proc = subprocess.run([*base, *heavy, str(root)], capture_output=True, text=True, timeout=self.timeout)
         # Semgrep devuelve 1 cuando hay hallazgos; >1 es error real
         if proc.returncode > 1 and not proc.stdout:
             raise RuntimeError(f"semgrep falló: {proc.stderr.strip()[:500]}")

@@ -65,7 +65,7 @@ subir por error a GitHub detalles de fallas que aún no divulgas.
 
 Elige una de estas opciones.
 
-**Opción A: arrastrar el archivo.** Las imágenes de Kali para VMware traen `open-vm-tools`, así que puedes arrastrar `hallazgo-0.2.0.zip` desde tu equipo al escritorio de Kali.
+**Opción A: arrastrar el archivo.** Las imágenes de Kali para VMware traen `open-vm-tools`, así que puedes arrastrar el zip del proyecto (`hallazgo-<versión>.zip`) desde tu equipo al escritorio de Kali.
 
 **Opción B: carpeta compartida.** En *VM → Settings → Options → Shared Folders*, elige *Always enabled* y agrega la carpeta donde está el zip. Luego, en Kali:
 
@@ -85,7 +85,7 @@ Con las opciones A o B, descomprime el zip **en la carpeta Documents**. No insta
 
 ```bash
 cd ~/Documents
-unzip ~/Desktop/hallazgo-0.2.0.zip      # cambia la ruta si el zip quedó en otra carpeta
+unzip ~/Desktop/hallazgo-*.zip         # cambia la ruta si el zip quedó en otra carpeta
 ls ~/Documents/hallazgo
 ```
 
@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.2.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.3.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -416,8 +416,23 @@ cd ~/hallazgo-trabajo
 hallazgo conocidas https://github.com/glpi-project/glpi
 ```
 
-✅ Deberías ver una tabla con fecha, ID (CVE y GHSA), CWE, resumen y commit de corrección de cada aviso.
-Para ver además qué archivos cambió cada corrección, agrega `--archivos` (clona el repositorio).
+✅ Deberías ver un resumen (cuántos avisos tienen commit de corrección y CWE, avisos por año y tipos
+de falla más frecuentes) y la lista de los 25 avisos más recientes.
+
+La primera vez descarga el historial de git del proyecto, sin el contenido de los archivos
+(para GLPI son unos 50 MB), y lo guarda en `.hallazgo/cache/git/`. Ahí busca los commits cuyo mensaje
+menciona cada GHSA o CVE: así encuentra correcciones que el aviso no enlaza.
+
+Opciones útiles:
+
+```bash
+hallazgo conocidas https://github.com/glpi-project/glpi --desde 2024          # solo avisos recientes
+hallazgo conocidas https://github.com/glpi-project/glpi --cwe 89              # solo inyección SQL
+hallazgo conocidas https://github.com/glpi-project/glpi --archivos            # archivos que cambió cada corrección
+hallazgo conocidas https://github.com/glpi-project/glpi --out glpi-cve.md     # lista completa en Markdown
+```
+
+Con `GITHUB_TOKEN` configurado (paso 10.1), además completa los avisos que vienen sin commit o sin CWE.
 
 ### 10.3 Buscar el canal de reporte
 
@@ -481,41 +496,96 @@ sube la RAM de la VM o agrega carpetas a `excluir` en `hallazgo.toml`.
 - Verifica que la carpeta `~/Documents/hallazgo` **no contenga** una carpeta `.hallazgo/` ni un `hallazgo.toml`. Tus casos deben vivir en `~/hallazgo-trabajo`. El `.gitignore` los excluye igual, como protección extra.
 - En `README.md`, reemplaza `TU_USUARIO` por tu usuario de GitHub.
 
-### 11.2 Crear el repositorio y subir el código
+### 11.2 Crear el repositorio vacío en github.com
 
-La forma más simple es con la CLI de GitHub:
+1. Entra a [github.com/new](https://github.com/new).
+2. *Repository name:* `hallazgo`. *Description:* "Detecta vulnerabilidades en código open source y documenta cada hallazgo para divulgación coordinada".
+3. Elige **Public**.
+4. **No marques** *Add a README file*, *.gitignore* ni *license*: el proyecto ya los trae, y si GitHub los crea el primer push falla.
+5. Haz clic en **Create repository**.
+
+### 11.3 Crear un token para subir código (uno para todos tus repositorios)
+
+Al hacer `git push`, GitHub no acepta la contraseña de tu cuenta: pide un *token*. Crea uno solo,
+válido para todos tus repositorios, y renuévalo cada 90 días.
+
+1. En GitHub, ve a *Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)*.
+2. *Note:* `kali-git`. *Expiration:* **90 days**.
+3. Marca solo **repo** y **workflow**. *workflow* es necesario para subir el archivo de tests de GitHub Actions.
+4. Haz clic en **Generate token** y cópialo. Empieza con `ghp_` y GitHub lo muestra una sola vez.
+
+Al renovarlo, borra el token anterior en la misma página. GitHub te avisa por correo antes de que caduque.
+
+No guardes este token en `~/.zshrc` ni en ningún archivo: puede modificar todos tus repositorios.
+Para que Hallazgo consulte CVE, usa el token de solo lectura del paso 10.1.
+
+*Alternativa sin vencimiento:* una llave SSH (`ssh-keygen -t ed25519`) agregada en
+*Settings → SSH and GPG keys*, con el remoto `git@github.com:TU_USUARIO/hallazgo.git`.
+
+### 11.4 Subir el código desde Kali
+
+Reemplaza `TU_USUARIO` por tu usuario de GitHub en los comandos:
 
 ```bash
-sudo apt install -y gh
-gh auth login            # elige GitHub.com → HTTPS → Login with a web browser
+cd ~/Documents/hallazgo
+sed -i 's/TU_USUARIO/tu-usuario-real/g' README.md CONTRIBUTING.md
 
 git config --global user.name "Tu Nombre"
 git config --global user.email "tu-correo@ejemplo.com"
+git config --global credential.helper 'cache --timeout=28800'
 
-cd ~/Documents/hallazgo
 git init -b main
 git add .
-git status               # revisa que no aparezca .hallazgo/ ni hallazgo.toml
-git commit -m "Hallazgo 0.2.0: prototipo con cruce de CVE publicados"
-gh repo create hallazgo --public --source . --push \
-  --description "Detecta vulnerabilidades en código open source y documenta cada hallazgo para divulgación coordinada"
+git status
 ```
 
-Sin `gh`, crea el repo vacío en github.com (sin README ni licencia) y luego:
+✅ En la lista de `git status` **no** deben aparecer `.hallazgo/` ni `hallazgo.toml`.
+
+Carga el token en la memoria de git. Así evitas errores al pegarlo, y nunca se escribe en un archivo:
 
 ```bash
+read -rs "GH_TOKEN?Pega el token y presiona Enter: "; echo
+GH_TOKEN=$(printf %s "$GH_TOKEN" | tr -d '\r\n ')
+echo "${GH_TOKEN:0:4}"
+```
+
+Debe mostrar `ghp_`. Entonces:
+
+```bash
+printf 'protocol=https\nhost=github.com\nusername=TU_USUARIO\npassword=%s\n\n' "$GH_TOKEN" | git credential approve
+unset GH_TOKEN
+
+git commit -m "Hallazgo v0.2"
 git remote add origin https://github.com/TU_USUARIO/hallazgo.git
 git push -u origin main
 ```
 
-Como contraseña, GitHub pide un *personal access token*, no tu contraseña de la cuenta.
+El token queda en memoria durante 8 horas. Después de ese tiempo, o si reinicias la VM, repite los
+comandos `read` … `unset` antes del siguiente push.
 
-### 11.3 Configurar el repositorio en GitHub
+✅ Recarga la página del repositorio en GitHub: deberías ver el README con el diagrama.
+
+Si no quieres que tu correo personal quede en el historial público, en GitHub ve a
+*Settings → Emails*, activa **Keep my email addresses private** y usa en `user.email` la dirección
+`…@users.noreply.github.com` que aparece ahí.
+
+| Error al subir | Solución |
+| --- | --- |
+| `Unable to locate package gh` | No necesitas `gh`: esta guía usa solo `git` |
+| `credential value for password contains carriage return` | El token se pegó con un salto de línea: cárgalo con los comandos `read` de arriba |
+| `Permission to … denied` (403) | El token no tiene permiso de escritura. Usa un token clásico con **repo** y **workflow** |
+| `refusing to allow a Personal Access Token to create or update workflow` | Al token le falta el permiso **workflow** |
+| `remote origin already exists` | Ejecuta `git remote set-url origin https://github.com/TU_USUARIO/hallazgo.git` |
+| `src refspec main does not match any` | El commit no se creó. Revisa `user.name` y `user.email` y repite `git commit` |
+| `rejected ... fetch first` | El repo no estaba vacío (se creó con README o licencia). Bórralo y créalo de nuevo sin marcar nada |
+| `error: 503` | Falla temporal de GitHub: espera unos minutos y repite |
+
+### 11.5 Configurar el repositorio en GitHub
 
 1. **Settings → Security → Private vulnerability reporting → Enable.** Así funciona el `SECURITY.md` del proyecto: el proyecto debe practicar lo que promueve.
 2. **Actions:** revisa que el workflow `tests` termine en verde después del primer push.
 3. **About (engranaje en la página principal):** agrega temas como `security`, `sast`, `vulnerability-disclosure`, `cve`, `semgrep`, `python` y `chile`.
-4. **Releases → Draft a new release:** crea el tag `v0.2.0`, márcalo como *pre-release* y adjunta el zip.
+4. **Releases → Draft a new release:** crea el tag de la versión (por ejemplo `v0.3.0`), márcalo como *pre-release* y adjunta el zip.
 
 ---
 
@@ -563,7 +633,7 @@ pipx uninstall hallazgo
 
 ```bash
 hallazgo init                                   # crear espacio de trabajo
-hallazgo conocidas <URL> [--archivos] [--refrescar]   # vulnerabilidades ya publicadas del proyecto
+hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
 hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar]
 hallazgo hallazgos                              # ver el último escaneo
 hallazgo triage [--todos]                       # confirmar o descartar candidatos

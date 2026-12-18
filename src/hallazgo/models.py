@@ -61,6 +61,7 @@ class KnownAdvisory(BaseModel):
     published: str = ""
     url: str = ""
     fix_commits: list[str] = Field(default_factory=list)
+    fix_evidence: list[str] = Field(default_factory=list)   # de dónde salió el commit: aviso | historial
     fixed_files: list[str] = Field(default_factory=list)
     affects_analyzed: bool = False            # True = afecta al commit analizado (sin corregir en esa versión)
 
@@ -169,4 +170,5 @@ class ScanResult(BaseModel):
     known_advisories: int = 0                  # cuántos avisos del proyecto se encontraron
     known_failed: list[str] = Field(default_factory=list)  # fuentes que no respondieron
     known_note: str | None = None              # aviso informativo sobre el cruce
+    known_notes: list[str] = Field(default_factory=list)
     latest_commit: str | None = None           # HEAD remoto, para advertir versiones antiguas

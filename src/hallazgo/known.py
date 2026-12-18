@@ -37,6 +37,21 @@ COMMIT_RX = re.compile(
     r"https?://(github\.com|gitlab\.com|codeberg\.org)/([^/\s]+)/([^/\s]+?)/(?:-/)?(?:commit|commits|pull/\d+/commits)/([0-9a-f]{7,40})",
     re.I)
 SHA_RX = re.compile(r"^[0-9a-f]{40}$")
+GHSA_RX = re.compile(r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}", re.I)
+CVE_RX = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
+# Mensajes que mencionan un aviso sin corregirlo ("no aplica", reversiones, notas de versión)
+NOT_A_FIX_RX = re.compile(r"not applicable|not affected|unaffected|false positive|\brevert", re.I)
+MAX_IDS_PER_COMMIT = 3        # más IDs en un mensaje = nota de versión, no una corrección puntual
+MAX_FILES_PER_FIX = 200       # una "corrección" que toca más archivos es una integración de rama
+HISTORY_TTL = timedelta(hours=24)
+GLOBAL_TTL = timedelta(days=7)
+
+
+def norm_id(value: str) -> str:
+    v = value.strip()
+    if v.upper().startswith("GHSA-"):
+        return "GHSA-" + v[5:].lower()
+    return v.upper()
 
 # Familias de CWE que describen la misma falla con distinto nivel de detalle
 CWE_FAMILIES = [
@@ -285,6 +300,28 @@ class KnownSources:
 
         return self._safe("nvd", lambda: self._cached(f"nvd_{repo.host}_{repo.slug}", load))
 
+    # --- base global de GitHub: referencias (commits) y CWE de cada GHSA ---
+    @property
+    def has_github_token(self) -> bool:
+        return "Authorization" in self.gh_headers
+
+    def github_global(self, ghsa_id: str) -> dict | None:
+        path = self.cache_dir / f"ghsa_{ghsa_id}.json"
+        if path.exists() and not self.refresh:
+            data = json.loads(path.read_text())
+            if datetime.now() - datetime.fromisoformat(data["when"]) < GLOBAL_TTL:
+                return data["item"]
+        r = self.client.get(f"{GITHUB_API}/advisories/{ghsa_id}", headers=self.gh_headers)
+        if r.status_code == 404:
+            item = None
+        else:
+            r.raise_for_status()
+            a = r.json()
+            item = {"references": a.get("references") or [], "cve_id": a.get("cve_id"),
+                    "cwes": [c.get("cwe_id") for c in a.get("cwes") or []]}
+        path.write_text(json.dumps({"when": datetime.now().isoformat(), "item": item}))
+        return item
+
     # --- archivos que cambió cada corrección ---
     def commit_files(self, sha: str, path: Path | None, repo: RepoRef | None) -> list[str]:
         if _in_git(path) and SHA_RX.match(sha):
@@ -308,6 +345,68 @@ class KnownSources:
         self.client.close()
 
 
+class History:
+    """Clon parcial del repositorio (commits y árboles, sin contenido de archivos) en caché.
+
+    Sirve para encontrar los commits que mencionan un GHSA o CVE en su mensaje y para listar
+    los archivos que cambió cada corrección sin descargar el código.
+    """
+
+    def __init__(self, repo: RepoRef, cache_dir: Path, refresh: bool = False):
+        self.repo = repo
+        self.path = cache_dir / "git" / f"{repo.host}_{repo.owner}_{repo.name}.git"
+        self.refresh = refresh
+        self.error: str | None = None
+
+    def ensure(self) -> bool:
+        marker = self.path / "hallazgo-actualizado"
+        try:
+            if not (self.path / "HEAD").exists():
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                out = subprocess.run(["git", "clone", "--quiet", "--bare", "--filter=blob:none", self.repo.url,
+                                      str(self.path)], capture_output=True, text=True, timeout=1800)
+                if out.returncode != 0:
+                    self.error = out.stderr.strip()[:200]
+                    return False
+                marker.write_text(datetime.now().isoformat())
+            elif self.refresh or not marker.exists() or \
+                    datetime.now() - datetime.fromisoformat(marker.read_text()) > HISTORY_TTL:
+                _git(self.path, "fetch", "--quiet", "--filter=blob:none", "origin", "+refs/heads/*:refs/heads/*",
+                     timeout=1800)
+                marker.write_text(datetime.now().isoformat())
+            return True
+        except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+            self.error = str(e)[:200]
+            return False
+
+    def index(self) -> dict[str, list[str]]:
+        """ID (GHSA/CVE normalizado) → commits cuyo mensaje lo menciona como corrección."""
+        out = _git(self.path, "log", "--all", "--format=%H%x1f%B%x1e", timeout=600) or ""
+        idx: dict[str, list[str]] = {}
+        for entry in out.split("\x1e"):
+            if "\x1f" not in entry:
+                continue
+            sha, _, msg = entry.lstrip("\r\n").partition("\x1f")
+            sha = sha.strip()
+            if not SHA_RX.match(sha):
+                continue
+            ids = {norm_id(x) for x in GHSA_RX.findall(msg) + CVE_RX.findall(msg)}
+            if not ids or len(ids) > MAX_IDS_PER_COMMIT or NOT_A_FIX_RX.search(msg):
+                continue
+            for i in ids:
+                idx.setdefault(i, []).append(sha)
+        return idx
+
+    def files(self, sha: str) -> list[str] | None:
+        out = _git(self.path, "diff-tree", "--no-commit-id", "--name-only", "-r", f"{sha}^", sha, timeout=180)
+        if out is None:
+            out = _git(self.path, "show", "--name-only", "--format=", sha, timeout=180)
+        if out is None:
+            return None
+        files = [f for f in out.splitlines() if f.strip()]
+        return files if len(files) <= MAX_FILES_PER_FIX else []
+
+
 def merge(advisories: list[KnownAdvisory]) -> list[KnownAdvisory]:
     """Une avisos repetidos entre fuentes (GHSA ↔ CVE ↔ PYSEC) en un solo registro."""
     merged: list[KnownAdvisory] = []
@@ -322,6 +421,7 @@ def merge(advisories: list[KnownAdvisory]) -> list[KnownAdvisory]:
             target.aliases = sorted(set(target.aliases) | keys - {target.id})
             target.cwe = sorted(set(target.cwe) | set(a.cwe))
             target.fix_commits = sorted(set(target.fix_commits) | set(a.fix_commits))
+            target.fix_evidence = sorted(set(target.fix_evidence) | set(a.fix_evidence))
             target.affects_analyzed = target.affects_analyzed or a.affects_analyzed
             target.summary = target.summary or a.summary
             target.details = target.details if len(target.details) >= len(a.details) else a.details
@@ -332,8 +432,11 @@ def merge(advisories: list[KnownAdvisory]) -> list[KnownAdvisory]:
 
 
 def collect(repo: RepoRef | None, path: Path | None, commit: str | None, cache_dir: Path,
-            refresh: bool = False, with_files: bool = True) -> tuple[list[KnownAdvisory], list[str]]:
+            refresh: bool = False, with_files: bool = True,
+            history: bool = True) -> tuple[list[KnownAdvisory], list[str], list[str]]:
+    """Devuelve (avisos, errores, notas)."""
     src = KnownSources(cache_dir, refresh=refresh)
+    notes: list[str] = []
     try:
         found: list[KnownAdvisory] = []
         if repo:
@@ -345,12 +448,61 @@ def collect(repo: RepoRef | None, path: Path | None, commit: str | None, cache_d
             for eco, name in detect_packages(path):
                 found += src.osv_package(eco, name, repo)
         advisories = merge(found)
+        for a in advisories:
+            if a.fix_commits and not a.fix_evidence:
+                a.fix_evidence = ["aviso"]
+
+        # 1) Base global de GitHub: referencias y CWE de los GHSA incompletos (requiere token)
+        incomplete = [a for a in advisories if a.id.startswith("GHSA-") and (not a.fix_commits or not a.cwe)]
+        if incomplete and src.has_github_token:
+            for a in incomplete:
+                try:
+                    g = src.github_global(a.id)
+                except Exception as e:
+                    src.errors.append(f"github-global: {type(e).__name__}: {str(e)[:120]}")
+                    break
+                if not g:
+                    continue
+                shas = [s for ref in g["references"] for s in _commits_in(str(ref), repo)]
+                if shas:
+                    a.fix_commits = sorted(set(a.fix_commits) | set(shas))
+                    a.fix_evidence = sorted(set(a.fix_evidence) | {"aviso"})
+                a.cwe = a.cwe or _norm_cwe(g["cwes"])
+                if g.get("cve_id") and g["cve_id"] not in a.aliases:
+                    a.aliases.append(g["cve_id"])
+        elif incomplete:
+            notes.append(f"{len(incomplete)} avisos de GitHub vienen sin commit o sin CWE. Con GITHUB_TOKEN "
+                         "configurado, Hallazgo los completa con la base global de GitHub.")
+
+        # 2) Historial de git: commits cuyo mensaje menciona el GHSA o CVE
+        hist = None
+        if repo and history and advisories:
+            hist = History(repo, cache_dir, refresh)
+            if hist.ensure():
+                idx = hist.index()
+                added = 0
+                for a in advisories:
+                    shas = {s for key in {a.id, *a.aliases} for s in idx.get(norm_id(key), [])}
+                    if shas - set(a.fix_commits):
+                        added += not a.fix_commits
+                        a.fix_commits = sorted(set(a.fix_commits) | shas)
+                        a.fix_evidence = sorted(set(a.fix_evidence) | {"historial"})
+                if added:
+                    notes.append(f"El historial de git aportó el commit de corrección de {added} avisos.")
+            else:
+                src.errors.append(f"historial: no se pudo descargar ({hist.error})")
+                hist = None
+
+        # 3) Archivos que cambió cada corrección
         if with_files:
-            shas = [s for a in advisories for s in a.fix_commits]
-            files_by_sha = {s: src.commit_files(s, path, repo) for s in dict.fromkeys(shas[:MAX_COMMITS])}
+            shas = list(dict.fromkeys(s for a in advisories for s in a.fix_commits))
+            files_by_sha: dict[str, list[str]] = {}
+            for s in shas[: (2000 if hist else MAX_COMMITS)]:
+                files = hist.files(s) if hist else None
+                files_by_sha[s] = files if files is not None else src.commit_files(s, path, repo)
             for a in advisories:
                 a.fixed_files = sorted({f for s in a.fix_commits for f in files_by_sha.get(s, [])})
-        return advisories, src.errors
+        return advisories, src.errors, notes
     finally:
         src.close()
 

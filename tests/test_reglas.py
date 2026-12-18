@@ -4,17 +4,13 @@ Cada línea marcada VULN debe detectarse, y ninguna línea marcada SEGURO debe a
 Ejecuta: pytest -q
 """
 
-import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
-RULES = ROOT / "src" / "hallazgo" / "rules"
 CODE = [p for p in FIXTURES.rglob("*") if p.suffix in {".py", ".php", ".js"} and p.name != "settings.py"]
 
 
@@ -24,6 +20,7 @@ def marks(path: Path, word: str) -> set[int]:
 
 @pytest.fixture(scope="module")
 def detected() -> dict[str, set[int]]:
+    """Ejecuta el detector real de Hallazgo (el mismo que usa `hallazgo scan`)."""
     from hallazgo.detectors.semgrep_detector import SemgrepDetector
     try:
         findings = SemgrepDetector().scan(FIXTURES)

@@ -46,7 +46,9 @@ def run(findings: list[Finding], exclude: list[str]) -> tuple[list[Finding], int
                     if f"{v.location.path}:{v.location.start_line}:{','.join(v.cwe)}" == loc_key
                     and v.detector == f.detector and f.location.start_line), None)
         if dup:
-            if SEVERITY_ORDER[f.severity] < SEVERITY_ORDER[kept[dup].severity]:
+            better = (SEVERITY_ORDER[f.severity], CONF_ORDER[f.confidence]) < \
+                     (SEVERITY_ORDER[kept[dup].severity], CONF_ORDER[kept[dup].confidence])
+            if better:
                 kept.pop(dup)
                 kept[fp] = f
             discarded += 1

@@ -5,7 +5,7 @@
 **Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
 
 [![tests](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml)
-![versión](https://img.shields.io/badge/versión-0.2.0-orange)
+![versión](https://img.shields.io/badge/versión-0.3.0-orange)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![licencia](https://img.shields.io/badge/licencia-Apache--2.0-green)
 ![estado](https://img.shields.io/badge/estado-prototipo-yellow)
@@ -47,7 +47,7 @@ flowchart LR
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP y JavaScript/TypeScript, etiquetadas con CWE.
 - **Dependencias (SCA):** consulta [OSV.dev](https://osv.dev) para lockfiles de PyPI, npm y Packagist.
 - **Secretos expuestos:** llaves de AWS, tokens de GitHub y Slack, y llaves privadas. El valor siempre se muestra enmascarado.
-- **Cruce con CVE ya publicados del proyecto:** consulta GitHub Security Advisories, OSV.dev y NVD, revisa qué archivos cambió cada commit de corrección y separa los resultados en dos cuadros, *posiblemente ya conocidos* y *sin antecedentes*, para que no reportes algo que ya existe.
+- **Cruce con CVE ya publicados del proyecto:** consulta GitHub Security Advisories, OSV.dev y NVD, encuentra en el historial de git el commit que corrigió cada aviso, revisa qué archivos cambió y separa los resultados en dos cuadros, *posiblemente ya conocidos* y *sin antecedentes*, para que no reportes algo que ya existe.
 - **Aviso de versión desactualizada:** te advierte si analizas un commit distinto al de la rama principal.
 - **Escaneo desde URL:** `hallazgo scan https://github.com/org/repo` clona en una carpeta temporal y registra el commit exacto analizado.
 - **Triage interactivo:** confirmas o descartas cada candidato, y los descartes se recuerdan.
@@ -125,7 +125,7 @@ Al escanear la URL de un repositorio con avisos publicados, aparece además el *
 | --- | --- |
 | `init` | Crea `hallazgo.toml` y la carpeta `.hallazgo/` en tu espacio de trabajo |
 | `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--json` |
-| `conocidas <URL\|carpeta>` | Lista los CVE y avisos ya publicados del proyecto; `--archivos` muestra qué archivos cambió cada corrección |
+| `conocidas <URL\|carpeta>` | Resumen y lista de los CVE y avisos ya publicados del proyecto. Opciones: `--desde`, `--cwe`, `--todos`, `--archivos`, `--out avisos.md` |
 | `hallazgos` | Muestra los candidatos del último escaneo |
 | `triage` | Revisión interactiva de candidatos; `--todos` incluye los de confianza baja |
 | `cvss <ID>` | Asistente CVSS 4.0 |
@@ -143,6 +143,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
 | --- | --- | --- | --- |
 | Apps de prueba del proyecto | Python, PHP, JS | 22 | 100 % de las fallas plantadas detectadas, 0 falsos positivos en código seguro |
+| [GLPI](https://github.com/glpi-project/glpi) (v0.3) | PHP | 79 | 1 de confianza media; los otros 78 son XSS indirectos de confianza baja. El de confianza media resultó falso positivo: GLPI valida con `class_exists` y `method_exists` |
 | [DVWA](https://github.com/digininja/DVWA) | PHP | 22 | 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
 | [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
@@ -159,6 +160,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] **Fase 1:** OSV, secretos, triage interactivo, SARIF, CVE JSON, escaneo desde URL
 - [x] Seguimiento de divulgación y asistente CVSS 4.0 (adelantados de la fase 2)
 - [x] Cruce con CVE ya publicados del proyecto (GitHub, OSV, NVD) y aviso de versión desactualizada
+- [x] Commits de corrección desde el historial de git y la base global de GitHub; XSS directo e indirecto (v0.3)
 - [ ] Análisis entre archivos y alcanzabilidad desde entradas públicas
 - [ ] Reconocer validaciones (`is_numeric`, `filter_var`, `isinstance`) para bajar los falsos positivos
 - [ ] Reglas para Go y Java

@@ -4,7 +4,7 @@
 
 **Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
 
-[![tests](https://github.com/TU_USUARIO/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/TU_USUARIO/hallazgo/actions/workflows/tests.yml)
+[![tests](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml)
 ![versión](https://img.shields.io/badge/versión-0.2.0-orange)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![licencia](https://img.shields.io/badge/licencia-Apache--2.0-green)

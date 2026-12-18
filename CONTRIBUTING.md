@@ -5,7 +5,7 @@
 ## Preparar el entorno
 
 ```bash
-git clone https://github.com/TU_USUARIO/hallazgo.git
+git clone https://github.com/RodBarrera/hallazgo.git
 cd hallazgo
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e . pytest

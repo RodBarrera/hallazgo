@@ -204,3 +204,7 @@ hallazgo init && hallazgo scan https://github.com/org/repo && hallazgo triage
 
 It is defensive by design: it only reads code on your machine, never sends traffic to deployed systems,
 and never generates exploits. The CLI is currently in Spanish; English contributions are welcome.
+
+---
+
+**Autor:** Jorge Barrera Espinoza — Ingeniero en Ciberseguridad

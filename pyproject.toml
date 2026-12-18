@@ -9,7 +9,7 @@ description = "Detecta vulnerabilidades en código open source y documenta cada 
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-authors = [{ name = "Proyecto Hallazgo" }]
+authors = [{ name = "Jorge Barrera Espinoza" }]
 keywords = ["security", "sast", "sca", "cvd", "cve", "vulnerability-disclosure"]
 classifiers = [
   "Programming Language :: Python :: 3",

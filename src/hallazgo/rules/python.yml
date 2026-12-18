@@ -1,0 +1,211 @@
+rules:
+  - id: py-sqli-string-query
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Se arma una consulta SQL con datos externos mediante concatenación o formato de strings.
+      Un atacante puede alterar la consulta (inyección SQL).
+    metadata:
+      title: Inyección SQL por construcción dinámica de la consulta
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa consultas parametrizadas (cursor.execute(sql, params)) o el ORM.
+      references: ["https://cwe.mitre.org/data/definitions/89.html"]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+          - pattern: $REQ.GET.get(...)
+          - pattern: $REQ.POST.get(...)
+          - pattern: $REQ.GET[...]
+          - pattern: $REQ.POST[...]
+          - pattern: sys.argv
+          - pattern: input(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CUR.execute($Q, ...)
+              - pattern: $CUR.executemany($Q, ...)
+              - pattern: $CUR.executescript($Q)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.extra(where=$Q, ...)
+              - pattern: sqlalchemy.text($Q)
+          - focus-metavariable: $Q
+
+  - id: py-command-injection
+    languages: [python]
+    severity: ERROR
+    message: Datos externos llegan a la ejecución de un comando del sistema operativo (inyección de comandos).
+    metadata:
+      title: Inyección de comandos del sistema operativo
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      confidence: HIGH
+      remediation: Evita shell=True, pasa argumentos como lista y valida contra una lista permitida.
+      references: ["https://cwe.mitre.org/data/definitions/78.html"]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+          - pattern: $REQ.GET.get(...)
+          - pattern: $REQ.POST.get(...)
+          - pattern: $REQ.GET[...]
+          - pattern: $REQ.POST[...]
+    pattern-sinks:
+      - pattern-either:
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: subprocess.$F(..., shell=True, ...)
+          - pattern: subprocess.getoutput(...)
+          - pattern: subprocess.getstatusoutput(...)
+
+  - id: py-code-injection
+    languages: [python]
+    severity: ERROR
+    message: Datos externos se evalúan como código Python (eval/exec).
+    metadata:
+      title: Ejecución de código por eval/exec con datos externos
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"]
+      confidence: HIGH
+      remediation: Elimina eval/exec. Para datos usa ast.literal_eval o un parser específico.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+          - pattern: $REQ.GET.get(...)
+          - pattern: $REQ.POST.get(...)
+          - pattern: $REQ.GET[...]
+          - pattern: $REQ.POST[...]
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: py-ssti-render-template-string
+    languages: [python]
+    severity: ERROR
+    message: Datos externos forman parte de una plantilla Jinja2 renderizada (inyección de plantillas del lado del servidor).
+    metadata:
+      title: Inyección de plantillas (SSTI) en render_template_string
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      confidence: HIGH
+      remediation: Pasa los datos como variables de contexto, nunca como parte del texto de la plantilla.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.render_template_string($T, ...)
+              - pattern: jinja2.Template($T, ...)
+              - pattern: jinja2.Environment(...).from_string($T)
+          - focus-metavariable: $T
+
+  - id: py-path-traversal-open
+    languages: [python]
+    severity: WARNING
+    message: Una ruta de archivo construida con datos externos se abre sin validación (recorrido de directorios).
+    metadata:
+      title: Recorrido de directorios al abrir archivos
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      confidence: MEDIUM
+      remediation: Normaliza la ruta, verifica que quede dentro del directorio permitido o usa werkzeug.utils.safe_join.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+          - pattern: $REQ.GET.get(...)
+          - pattern: $REQ.GET[...]
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: werkzeug.utils.secure_filename(...)
+          - pattern: werkzeug.utils.safe_join(...)
+          - pattern: os.path.basename(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: open(...)
+          - pattern: flask.send_file(...)
+          - pattern: os.remove(...)
+
+  - id: py-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Se deserializan datos con un formato que permite ejecutar código (pickle/marshal/yaml inseguro).
+    metadata:
+      title: Deserialización insegura
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      confidence: MEDIUM
+      remediation: Usa JSON o yaml.safe_load. Nunca deserialices pickle de fuentes no confiables.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: cPickle.loads(...)
+      - pattern: marshal.loads(...)
+      - pattern: dill.loads(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: py-ssrf-requests
+    languages: [python]
+    severity: WARNING
+    message: El servidor hace una petición HTTP a una URL controlada por el usuario (SSRF).
+    metadata:
+      title: Falsificación de peticiones del lado del servidor (SSRF)
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      remediation: Valida el host contra una lista permitida y bloquea direcciones internas y de metadatos.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ANY
+          - pattern: flask.request.$ANY.get(...)
+          - pattern: flask.request.$ANY[...]
+          - pattern: $REQ.GET.get(...)
+          - pattern: $REQ.GET[...]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: httpx.$M($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: py-flask-debug-enabled
+    languages: [python]
+    severity: INFO
+    message: >-
+      La aplicación Flask se ejecuta con debug=True; el depurador Werkzeug permite ejecutar código si queda expuesto.
+      Suele ser solo el servidor de desarrollo: rara vez es material para un reporte CVD.
+    metadata:
+      title: Modo depuración de Flask habilitado
+      cwe: ["CWE-489: Active Debug Code"]
+      confidence: LOW
+      remediation: Controla debug con una variable de entorno y desactívalo en producción.
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: py-tls-verify-disabled
+    languages: [python]
+    severity: WARNING
+    message: Se desactiva la verificación de certificados TLS.
+    metadata:
+      title: Verificación TLS desactivada
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      confidence: HIGH
+      remediation: Elimina verify=False; si usas una CA propia, pasa su ruta en verify.
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)

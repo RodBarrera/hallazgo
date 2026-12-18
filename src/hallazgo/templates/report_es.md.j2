@@ -1,0 +1,60 @@
+# Reporte de vulnerabilidad: {{ c.finding.title }}
+
+| Campo | Valor |
+| --- | --- |
+| ID interno | {{ c.id }} |
+| Proyecto | {{ c.project.name }} |
+| Fuente analizada | {{ c.project.source }} |
+| Versión / ref | {{ c.project.ref or "rama por defecto" }} |
+| Commit | {{ c.project.commit or "no disponible" }} |
+| Versiones afectadas | {{ c.versions_affected or "por confirmar con el mantenedor" }} |
+| Tipo de falla | {{ c.finding.cwe | join(", ") or "por clasificar" }} |
+| Severidad (CVSS 4.0) | {% if c.cvss_vector %}{{ c.cvss_score }} ({{ c.cvss_severity }}) — `{{ c.cvss_vector }}`{% else %}por calcular{% endif %} |
+| Fecha de divulgación propuesta | {{ disclosure_date }} ({{ c.disclosure_days }} días desde el reporte) |
+
+## Resumen
+
+{{ c.finding.description }}
+
+## Ubicación
+
+Archivo `{{ c.finding.location.path }}`{% if c.finding.location.start_line %}{% if c.finding.location.end_line > c.finding.location.start_line %}, líneas {{ c.finding.location.start_line }}–{{ c.finding.location.end_line }}{% else %}, línea {{ c.finding.location.start_line }}{% endif %}{% endif %}.
+
+{% if c.finding.location.snippet %}
+```
+{{ c.finding.location.snippet }}
+```
+{% endif %}
+
+## Impacto
+
+{{ c.impact or "_Describe qué puede lograr un atacante y en qué condiciones de despliegue._" }}
+
+## Pasos para reproducir
+
+{{ c.reproduction or "_Describe los pasos mínimos para confirmar la falla en un entorno local de prueba. No incluyas un exploit armado._" }}
+
+## Mitigación sugerida
+
+{{ c.finding.remediation or "_Propón una corrección o una mitigación temporal._" }}
+
+{% if c.finding.references %}
+## Referencias
+
+{% for r in c.finding.references %}- {{ r }}
+{% endfor %}
+{% endif %}
+
+## Divulgación coordinada
+
+Este reporte se envía de forma privada siguiendo un proceso de divulgación coordinada
+(ISO/IEC 29147). Propongo publicar los detalles el **{{ disclosure_date }}** o antes si ya
+existe una versión corregida, y estoy disponible para ajustar la fecha si necesitan más tiempo.
+
+Agradecería confirmar la recepción de este reporte y, si corresponde, gestionar la
+asignación de un identificador CVE.
+
+{% if credit %}Crédito solicitado: **{{ credit }}**{% endif %}
+
+---
+_Hallazgo identificado con apoyo de Hallazgo {{ version }} y verificado manualmente por el investigador._

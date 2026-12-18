@@ -1,0 +1,498 @@
+"""Interfaz de línea de comandos de Hallazgo."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Confirm, Prompt
+from rich.syntax import Syntax
+from rich.table import Table
+
+from . import __version__, contact, cvss_wizard, triage
+from . import known as known_mod
+from .config import ACCEPTANCE_TEXT, DEFAULT_CONFIG, load_config
+from .detectors.osv_detector import OSVDetector
+from .detectors.secrets_detector import SecretsDetector
+from .detectors.semgrep_detector import SemgrepDetector
+from .exporters import cve_json, cvd_report, sarif
+from .models import Case, CaseStatus, Finding, ScanResult
+from .source import checkout
+from .store import Store
+
+app = typer.Typer(help="Hallazgo: detecta vulnerabilidades y documenta cada hallazgo para divulgación coordinada.",
+                  no_args_is_help=True, add_completion=False)
+console = Console()
+
+class Confirma(Confirm):
+    """Confirmación en español: acepta s/sí/y y n/no."""
+    choices = ["s", "n"]
+    validate_error_message = "[prompt.invalid]Responde s o n"
+
+    def process_response(self, value: str) -> bool:
+        v = value.strip().lower()
+        if v in ("s", "si", "sí", "y", "yes"):
+            return True
+        if v in ("n", "no"):
+            return False
+        from rich.prompt import InvalidResponse
+        raise InvalidResponse(self.validate_error_message)
+
+
+SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
+FOLLOW_UPS = (7, 14, 30)
+
+
+def _require_acceptance(cfg) -> None:
+    if cfg.accepted_flag.exists():
+        return
+    console.print(Panel(ACCEPTANCE_TEXT, title="Uso responsable", border_style="yellow"))
+    if not Confirma.ask("¿Aceptas estas condiciones?", default=False):
+        raise typer.Exit(1)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    cfg.accepted_flag.write_text(datetime.now().isoformat())
+
+
+def _store():
+    cfg = load_config()
+    _require_acceptance(cfg)
+    return cfg, Store(cfg)
+
+
+@app.command()
+def version():
+    """Muestra la versión."""
+    console.print(f"Hallazgo {__version__}")
+
+
+@app.command()
+def init():
+    """Crea hallazgo.toml en la carpeta actual (tu espacio de trabajo)."""
+    path = Path.cwd() / "hallazgo.toml"
+    if path.exists():
+        console.print("[yellow]Ya existe hallazgo.toml[/yellow]")
+    else:
+        path.write_text(DEFAULT_CONFIG)
+        console.print(f"[green]Creado[/green] {path}")
+    cfg = load_config(Path.cwd())
+    _require_acceptance(cfg)
+    Store(cfg)
+    console.print("Espacio de trabajo listo. Siguiente paso: [bold]hallazgo scan <carpeta o URL>[/bold]")
+
+
+@app.command()
+def scan(
+    target: str = typer.Argument(..., help="Carpeta local o URL de git (https://github.com/org/repo)"),
+    ref: Optional[str] = typer.Option(None, "--ref", help="Tag, rama o commit a analizar (solo URL)"),
+    keep: Optional[Path] = typer.Option(None, "--keep", help="Conservar el clon en esta carpeta"),
+    sarif_out: Optional[Path] = typer.Option(None, "--sarif", help="Escribir resultados SARIF 2.1.0"),
+    no_osv: bool = typer.Option(False, "--no-osv", help="No consultar OSV.dev para dependencias (modo sin red)"),
+    no_cruzar: bool = typer.Option(False, "--no-cruzar", help="No cruzar con vulnerabilidades ya publicadas del proyecto"),
+    refrescar: bool = typer.Option(False, "--refrescar", help="Ignorar la caché de vulnerabilidades conocidas"),
+    as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
+):
+    """Analiza un proyecto, lo cruza con sus vulnerabilidades ya publicadas y guarda los candidatos."""
+    cfg, store = _store()
+    started = datetime.now()
+    detectors = []
+    if cfg.semgrep:
+        detectors.append(SemgrepDetector(cfg.semgrep_extra))
+    if cfg.secretos:
+        detectors.append(SecretsDetector())
+    if cfg.osv and not no_osv:
+        detectors.append(OSVDetector())
+
+    raw, errors = [], []
+    with checkout(target, ref=ref, keep=keep) as (path, info):
+        for d in detectors:
+            with console.status(f"Ejecutando detector [bold]{d.name}[/bold] sobre {info.name}…"):
+                try:
+                    raw += d.scan(path)
+                except Exception as e:  # un detector caído no debe botar el escaneo
+                    errors.append(f"{d.name}: {e}")
+        findings, discarded = triage.run(raw, cfg.excluir)
+        result = ScanResult(project=info, started=started, finished=datetime.now(),
+                            detectors=[d.name for d in detectors], findings=findings,
+                            discarded=discarded, errors=errors)
+        if cfg.cruzar_conocidas and not no_cruzar:
+            _cross_known(result, path, cfg, refrescar)
+        result.finished = datetime.now()
+        saved = store.save_scan(result)
+
+    if sarif_out:
+        sarif_out.write_text(json.dumps(sarif.build(result), indent=2, ensure_ascii=False))
+    if as_json:
+        print(result.model_dump_json(indent=2))
+        return
+    _print_findings(result)
+    for e in result.errors:
+        console.print(f"[red]Error[/red] {e.splitlines()[0]}")
+    console.print(f"\nGuardado en {saved.relative_to(cfg.root) if saved.is_relative_to(cfg.root) else saved}")
+    if sarif_out:
+        console.print(f"SARIF: {sarif_out}")
+    console.print("Siguiente paso: [bold]hallazgo triage[/bold] para confirmar o descartar candidatos.")
+
+
+def _cross_known(result: ScanResult, path: Path, cfg, refresh: bool) -> None:
+    """Descarga los avisos publicados del proyecto y marca los hallazgos que coinciden."""
+    repo = known_mod.repo_from(result.project.source, path)
+    with console.status("Buscando vulnerabilidades ya publicadas del proyecto (GitHub, OSV, NVD)…"):
+        advisories, errs = known_mod.collect(repo, path, result.project.commit, cfg.data_dir / "cache", refresh)
+        known_mod.match(result.findings, advisories, prefix=known_mod.repo_prefix(path))
+        if repo:
+            try:
+                result.latest_commit = known_mod.remote_head(repo)
+            except Exception:
+                pass
+    result.known_checked = True
+    result.known_advisories = len(advisories)
+    result.known_failed = sorted({e.split(":")[0] for e in errs})
+    result.errors += [f"conocidas/{e}" for e in errs]
+    if repo is None:
+        result.known_note = ("La carpeta no es un repositorio git con remoto 'origin', así que no se consultaron "
+                             "GitHub ni NVD (solo OSV por paquete, si el proyecto publica uno). Para un cruce completo, "
+                             "escanea la URL del repositorio.")
+
+
+def _findings_table(items: list[tuple[int, "Finding"]], with_known: bool) -> Table:
+    t = Table(show_lines=with_known)
+    for col in ("#", "Severidad", "Confianza", "CWE"):
+        t.add_column(col, no_wrap=True)
+    t.add_column("Regla", overflow="fold")
+    t.add_column("Ubicación", overflow="fold")
+    if with_known:
+        t.add_column("Aviso publicado", overflow="fold")
+    for i, f in items:
+        row = [str(i), f"[{SEV_STYLE[f.severity.value]}]{f.severity.value}[/]", f.confidence.value,
+               ",".join(f.cwe), f.rule_id, f"{f.location.path}:{f.location.start_line}"]
+        if with_known:
+            lines = []
+            for m in f.known_matches:
+                tag = "[bold red]probable[/]" if m.level == "probable" else "[yellow]posible[/]"
+                ident = m.cve or m.advisory_id
+                extra = " [red](afecta a esta versión)[/]" if m.affects_analyzed else ""
+                lines.append(f"{tag} {ident}{extra}\n[dim]{'; '.join(m.reasons)}[/dim]")
+            row.append("\n".join(lines))
+        t.add_row(*row)
+    return t
+
+
+def _print_findings(result: ScanResult) -> None:
+    new = [f for f in result.findings if not f.known_vulnerability]
+    known = [f for f in result.findings if f.known_vulnerability]
+    matched = [(i, f) for i, f in enumerate(new, 1) if f.known_matches]
+    unmatched = [(i, f) for i, f in enumerate(new, 1) if not f.known_matches]
+    head = (f"Proyecto: [bold]{result.project.name}[/bold]  commit: {(result.project.commit or '—')[:12]}\n"
+            f"Candidatos: [bold]{len(new)}[/bold]   Dependencias con CVE conocido: {len(known)}   "
+            f"Descartados por triage: {result.discarded}")
+    if result.known_checked:
+        head += (f"\nAvisos publicados del proyecto: {result.known_advisories}   "
+                 f"Posiblemente ya conocidos: [yellow]{len(matched)}[/yellow]   "
+                 f"Sin antecedentes: [bold green]{len(unmatched)}[/bold green]")
+    console.print(Panel(head, title="Resultado"))
+    if result.known_note:
+        console.print(f"[dim]Nota: {result.known_note}[/dim]")
+    if result.known_failed:
+        console.print(Panel(
+            "No se pudo consultar: [bold]" + ", ".join(result.known_failed) + "[/bold]. "
+            "El cuadro «Sin antecedentes» puede incluir fallas ya publicadas. Revisa tu conexión "
+            "(o exporta GITHUB_TOKEN si llegaste al límite de GitHub) y repite con [bold]--refrescar[/bold].",
+            title="Cruce incompleto", border_style="red"))
+    if (result.latest_commit and result.project.commit
+            and result.latest_commit != result.project.commit):
+        console.print(Panel(
+            f"Analizaste el commit {result.project.commit[:12]}, pero la rama principal del proyecto está en "
+            f"{result.latest_commit[:12]}. Una falla encontrada en una versión antigua puede estar ya corregida: "
+            "antes de reportar, confirma que sigue presente en la versión más reciente.",
+            title="Versión desactualizada", border_style="yellow"))
+
+    if not result.known_checked:
+        if new:
+            console.print(_findings_table(list(enumerate(new, 1)), False))
+    else:
+        if matched:
+            console.print("\n[bold yellow]Cuadro 1 · Posiblemente ya conocidos[/bold yellow] "
+                          "[dim]— revisa el aviso antes de descartar: una corrección incompleta sí es un hallazgo nuevo[/dim]")
+            console.print(_findings_table(matched, True))
+        console.print("\n[bold green]Cuadro 2 · Sin antecedentes conocidos[/bold green] "
+                      "[dim]— no coinciden con ningún aviso publicado; pueden existir reportes privados aún no divulgados[/dim]")
+        if unmatched:
+            console.print(_findings_table(unmatched, False))
+        else:
+            console.print("[dim](ninguno)[/dim]")
+    if known:
+        console.print(f"\n[dim]{len(known)} dependencias con vulnerabilidades ya publicadas "
+                      "(no son material para un CVE nuevo; avisa al mantenedor que actualice).[/dim]")
+
+
+@app.command("hallazgos")
+def list_findings():
+    """Muestra los candidatos del último escaneo."""
+    _, store = _store()
+    last = store.last_scan()
+    if not last:
+        console.print("No hay escaneos todavía. Usa [bold]hallazgo scan[/bold].")
+        raise typer.Exit(1)
+    _print_findings(last)
+
+
+@app.command("triage")
+def triage_cmd(
+    todos: bool = typer.Option(False, "--todos", help="Incluir confianza baja"),
+):
+    """Revisa uno a uno los candidatos: confirmar, descartar o saltar."""
+    cfg, store = _store()
+    last = store.last_scan()
+    if not last:
+        console.print("No hay escaneos todavía.")
+        raise typer.Exit(1)
+    discarded = store.discarded()
+    pending = [f for f in last.findings if not f.known_vulnerability
+               and (todos or f.confidence.value != "baja")
+               and f.fingerprint not in discarded and not store.has_case_for(f.fingerprint)]
+    if not pending:
+        console.print("No hay candidatos pendientes. Prueba con [bold]--todos[/bold].")
+        return
+    # Primero los que no coinciden con ningún aviso publicado: son los candidatos a falla nueva
+    pending.sort(key=lambda f: (bool(f.known_matches), any(m.level == "probable" for m in f.known_matches)))
+    console.print(f"{len(pending)} candidatos. Responde [bold]c[/bold]=confirmar, [bold]d[/bold]=descartar, "
+                  "[bold]s[/bold]=saltar, [bold]q[/bold]=salir.\n")
+    for i, f in enumerate(pending, 1):
+        lang = Path(f.location.path).suffix.lstrip(".") or "text"
+        body = (f"[bold]{f.title}[/bold]\n{f.description}\n\n"
+                f"CWE: {', '.join(f.cwe) or '—'}   severidad: {f.severity.value}   confianza: {f.confidence.value}\n"
+                f"{f.location.path}:{f.location.start_line}")
+        if f.triage_notes:
+            body += "\n[dim]" + " ".join(f.triage_notes) + "[/dim]"
+        if f.known_matches:
+            body += "\n\n[bold yellow]Posiblemente ya conocido:[/bold yellow]"
+            for m in f.known_matches:
+                extra = " [red]— afecta a la versión analizada[/red]" if m.affects_analyzed else ""
+                body += (f"\n  • {m.level}: {m.cve or m.advisory_id}{extra}\n    {'; '.join(m.reasons)}"
+                         f"\n    {m.url}")
+        elif last.known_checked:
+            body += "\n\n[green]Sin antecedentes: no coincide con avisos publicados del proyecto.[/green]"
+        console.print(Panel(body, title=f"{i}/{len(pending)} · {f.rule_id}"))
+        if f.location.snippet:
+            console.print(Syntax(f.location.snippet, lang, line_numbers=True,
+                                 start_line=max(f.location.start_line, 1), word_wrap=True))
+        ans = Prompt.ask("¿Es una falla real?", choices=["c", "d", "s", "q"], default="s")
+        if ans == "q":
+            break
+        if ans == "d":
+            motivo = Prompt.ask("Motivo (opcional)", default="")
+            store.discard(f.fingerprint, f"{f.rule_id} {f.location.path}:{f.location.start_line} {motivo}")
+        if ans == "c":
+            case = Case(id=store.next_case_id(), finding=f, project=last.project,
+                        disclosure_days=cfg.plazo_divulgacion,
+                        credits=[cfg.credito] if cfg.credito else [])
+            case.log("Hallazgo confirmado por el investigador")
+            store.save_case(case)
+            console.print(f"[green]Caso creado:[/green] {case.id}\n")
+    console.print("Siguiente paso: [bold]hallazgo cvss <ID>[/bold], [bold]hallazgo editar <ID>[/bold] y "
+                  "[bold]hallazgo report <ID>[/bold].")
+
+
+@app.command()
+def cvss(case_id: str):
+    """Asistente para calcular la severidad CVSS 4.0 de un caso."""
+    _, store = _store()
+    case = store.load_case(case_id)
+    vector, score, sev = cvss_wizard.ask(console, case.cvss_vector)
+    case.cvss_vector, case.cvss_score, case.cvss_severity = vector, score, sev
+    case.log("Severidad CVSS 4.0 calculada", f"{score} {vector}")
+    store.save_case(case)
+
+
+@app.command()
+def editar(
+    case_id: str,
+    impacto: Optional[str] = typer.Option(None, help="Qué puede lograr un atacante"),
+    reproduccion: Optional[str] = typer.Option(None, help="Pasos para reproducir (o @archivo.md)"),
+    afectadas: Optional[str] = typer.Option(None, help="Versiones afectadas, ej. '<= 4.2.1'"),
+    corregida: Optional[str] = typer.Option(None, help="Primera versión corregida"),
+    fabricante: Optional[str] = typer.Option(None, help="Fabricante o mantenedor"),
+    titulo: Optional[str] = typer.Option(None, help="Título del reporte"),
+    dias: Optional[int] = typer.Option(None, help="Plazo de divulgación en días"),
+):
+    """Completa los campos del reporte de un caso."""
+    _, store = _store()
+    case = store.load_case(case_id)
+
+    def val(v: Optional[str]) -> Optional[str]:
+        if v and v.startswith("@"):
+            return Path(v[1:]).read_text()
+        return v
+
+    if impacto: case.impact = val(impacto)
+    if reproduccion: case.reproduction = val(reproduccion)
+    if afectadas: case.versions_affected = afectadas
+    if corregida: case.version_fixed = corregida
+    if fabricante: case.project.vendor = fabricante
+    if titulo: case.finding.title = titulo
+    if dias: case.disclosure_days = dias
+    store.save_case(case)
+    console.print(f"[green]Actualizado[/green] {case_id}. Archivo: {store.case_path(case_id)}")
+
+
+@app.command()
+def report(
+    case_id: str,
+    lang: str = typer.Option(None, "--lang", help="es | en"),
+    out: Optional[Path] = typer.Option(None, "--out", help="Archivo de salida (.md)"),
+):
+    """Genera el reporte para el mantenedor (Markdown)."""
+    cfg, store = _store()
+    case = store.load_case(case_id)
+    text = cvd_report.render(case, lang or cfg.idioma, cfg.credito)
+    if out:
+        out.write_text(text)
+        console.print(f"[green]Reporte escrito en[/green] {out}")
+    else:
+        print(text)
+
+
+@app.command()
+def cve(case_id: str, out: Optional[Path] = typer.Option(None, "--out", help="Archivo .json")):
+    """Genera un borrador de registro CVE JSON 5.1 para entregar al CNA."""
+    _, store = _store()
+    case = store.load_case(case_id)
+    data = json.dumps(cve_json.build(case), indent=2, ensure_ascii=False)
+    if out:
+        out.write_text(data)
+        console.print(f"[green]Borrador CVE escrito en[/green] {out}")
+    else:
+        print(data)
+
+
+@app.command()
+def status(
+    case_id: Optional[str] = typer.Argument(None),
+    set_: Optional[CaseStatus] = typer.Option(None, "--set", help="Nuevo estado"),
+    via: Optional[str] = typer.Option(None, "--via", help="Canal usado (correo, GHSA, HackerOne…)"),
+    nota: str = typer.Option("", "--nota", help="Nota para el timeline"),
+    cve_id: Optional[str] = typer.Option(None, "--cve", help="ID CVE asignado"),
+    force: bool = typer.Option(False, "--force", help="Permite publicar antes de la fecha acordada"),
+):
+    """Sin ID: tabla de todos los casos. Con ID y --set: actualiza el estado y el timeline."""
+    _, store = _store()
+    if case_id is None:
+        cases = store.all_cases()
+        if not cases:
+            console.print("No hay casos todavía.")
+            return
+        t = Table(title="Casos de divulgación")
+        for col in ("ID", "Proyecto", "Estado", "CVSS", "Reportado", "Publicar el", "Días", "Aviso"):
+            t.add_column(col)
+        for c in cases:
+            left = c.days_left()
+            aviso = ""
+            if c.status == CaseStatus.reported and c.reported_on:
+                elapsed = (date.today() - c.reported_on).days
+                due = [d for d in FOLLOW_UPS if elapsed >= d]
+                if due:
+                    aviso = f"Seguimiento ({max(due)} días sin respuesta)"
+                if elapsed >= 30:
+                    aviso = "Escalar a CERT/CC o CSIRT Nacional"
+            t.add_row(c.id, c.project.name, c.status.value, str(c.cvss_score or "—"),
+                      str(c.reported_on or "—"), str(c.disclosure_date or "—"),
+                      "—" if left is None else str(left), aviso)
+        console.print(t)
+        return
+
+    case = store.load_case(case_id)
+    if set_:
+        if set_ == CaseStatus.published and (case.days_left() or 0) > 0 and case.status != CaseStatus.fixed and not force:
+            console.print("[red]Faltan días para la fecha acordada y no hay parche.[/red] Usa --force con --nota para justificarlo.")
+            raise typer.Exit(1)
+        if set_ == CaseStatus.reported and not case.reported_on:
+            case.reported_on = date.today()
+        if via:
+            case.reported_via = via
+        if cve_id:
+            case.cve_id = cve_id
+        case.status = set_
+        case.log(f"Estado: {set_.value}", " ".join(x for x in [nota, f"vía {via}" if via else ""] if x))
+        store.save_case(case)
+    console.print(Panel(
+        f"Estado: [bold]{case.status.value}[/bold]\nReportado: {case.reported_on or '—'} {('vía ' + case.reported_via) if case.reported_via else ''}\n"
+        f"Divulgación: {case.disclosure_date or '—'}  CVE: {case.cve_id or '—'}\n\n" +
+        "\n".join(f"{e.when:%Y-%m-%d %H:%M}  {e.event}  {e.note}" for e in case.timeline),
+        title=case.id))
+
+
+@app.command("conocidas")
+def conocidas(
+    target: str = typer.Argument(..., help="URL del repositorio o carpeta local con git"),
+    refrescar: bool = typer.Option(False, "--refrescar", help="Ignorar la caché (24 h)"),
+    archivos: bool = typer.Option(False, "--archivos", help="Clonar y listar los archivos que cambió cada corrección"),
+    as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
+):
+    """Lista las vulnerabilidades ya publicadas de un proyecto, antes de analizarlo."""
+    cfg = load_config()
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    from .source import is_url
+
+    def run(path, commit, source):
+        repo = known_mod.repo_from(source, path)
+        with console.status("Consultando GitHub, OSV y NVD…"):
+            return repo, *known_mod.collect(repo, path, commit, cfg.data_dir / "cache", refrescar,
+                                            with_files=path is not None)
+
+    if is_url(target) and not archivos:
+        repo, advisories, errs = run(None, None, target)
+    else:
+        with checkout(target) as (path, info):
+            repo, advisories, errs = run(path, info.commit, info.source)
+
+    advisories.sort(key=lambda a: a.published, reverse=True)
+    if as_json:
+        print(json.dumps([a.model_dump() for a in advisories], indent=2, ensure_ascii=False))
+        return
+    title = f"Vulnerabilidades publicadas de {repo.slug if repo else target}: {len(advisories)}"
+    t = Table(title=title, show_lines=True)
+    t.add_column("Publicado", no_wrap=True)
+    t.add_column("ID", overflow="fold")
+    t.add_column("CWE", overflow="fold")
+    t.add_column("Resumen", overflow="fold", ratio=3)
+    t.add_column("Corrección", overflow="fold", ratio=2)
+    for a in advisories:
+        ids = a.cve or a.id
+        if a.cve and a.id != a.cve:
+            ids += f"\n[dim]{a.id}[/dim]"
+        fix = ", ".join(c[:10] for c in a.fix_commits[:3]) or "[dim]sin commit enlazado[/dim]"
+        if a.fixed_files:
+            fix += "\n[dim]" + "\n".join(a.fixed_files[:4]) + ("\n…" if len(a.fixed_files) > 4 else "") + "[/dim]"
+        t.add_row(a.published or "—", ids, ", ".join(a.cwe) or "—", (a.summary or a.details)[:220], fix)
+    console.print(t)
+    for e in errs:
+        console.print(f"[red]Error[/red] {e.splitlines()[0]}")
+    if errs:
+        console.print("[yellow]La lista puede estar incompleta: alguna fuente no respondió. Revisa tu conexión, "
+                      "configura GITHUB_TOKEN / NVD_API_KEY y repite con --refrescar.[/yellow]")
+    if not advisories and not errs:
+        console.print("No se encontraron avisos publicados. Eso no garantiza que no existan: "
+                      "revisa también la pestaña Security del repositorio y cve.org.")
+
+
+@app.command("contacto")
+def contacto(target: str = typer.Argument(..., help="Carpeta local o URL de git")):
+    """Busca el canal de reporte de seguridad (SECURITY.md, security.txt, GitHub Advisories)."""
+    with checkout(target) as (path, info):
+        found = contact.find(path, info.source)
+    if not any([found["archivos"], found["github_advisory"]]):
+        console.print("No se encontró política de seguridad. Revisa el README o escribe a los mantenedores "
+                      "pidiendo un canal privado, sin incluir detalles de la falla.")
+        return
+    for k, v in found.items():
+        if v:
+            console.print(f"[bold]{k}[/bold]: {v}")
+
+
+if __name__ == "__main__":
+    app()

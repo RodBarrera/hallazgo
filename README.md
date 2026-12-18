@@ -1,0 +1,206 @@
+<div align="center">
+
+# 🔎 Hallazgo
+
+**Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
+
+[![tests](https://github.com/TU_USUARIO/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/TU_USUARIO/hallazgo/actions/workflows/tests.yml)
+![versión](https://img.shields.io/badge/versión-0.2.0-orange)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![licencia](https://img.shields.io/badge/licencia-Apache--2.0-green)
+![estado](https://img.shields.io/badge/estado-prototipo-yellow)
+
+[Guía para Kali Linux](docs/GUIA_KALI.md) · [Laboratorio](lab/LAB.md) · [Contribuir](CONTRIBUTING.md) · [English](#english)
+
+</div>
+
+---
+
+## ¿Por qué Hallazgo?
+
+Las herramientas de análisis encuentran problemas, pero **documentarlos y coordinar su divulgación**
+sigue siendo trabajo manual. Hoy los mantenedores open source reciben una avalancha de reportes
+automáticos sin verificar. Un reporte bien hecho, confirmado por una persona y con la información
+que el mantenedor necesita, vale más que nunca.
+
+Hallazgo cubre el camino completo:
+
+```mermaid
+flowchart LR
+    A[Código local<br/>o URL de git] --> B[Detectores<br/>Semgrep · OSV · secretos]
+    B --> C[Triage automático<br/>exclusiones · deduplicación · confianza]
+    K[Avisos publicados del proyecto<br/>GitHub · OSV · NVD] --> C2
+    C --> C2[Cruce con CVE conocidos<br/>ya conocidos · sin antecedentes]
+    C2 --> D{Revisión<br/>humana}
+    D -- descartar --> X[Descartados]
+    D -- confirmar --> E[Caso]
+    E --> F[Reporte CVD<br/>Markdown es/en]
+    E --> G[Borrador CVE<br/>JSON 5.1]
+    E --> H[Seguimiento<br/>plazo de 90 días]
+    C --> I[SARIF 2.1.0<br/>CI / Code Scanning]
+```
+
+**Ningún hallazgo llega a un reporte sin confirmación humana.** La herramienta propone; quien investiga decide.
+
+## Características
+
+- **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP y JavaScript/TypeScript, etiquetadas con CWE.
+- **Dependencias (SCA):** consulta [OSV.dev](https://osv.dev) para lockfiles de PyPI, npm y Packagist.
+- **Secretos expuestos:** llaves de AWS, tokens de GitHub y Slack, y llaves privadas. El valor siempre se muestra enmascarado.
+- **Cruce con CVE ya publicados del proyecto:** consulta GitHub Security Advisories, OSV.dev y NVD, revisa qué archivos cambió cada commit de corrección y separa los resultados en dos cuadros, *posiblemente ya conocidos* y *sin antecedentes*, para que no reportes algo que ya existe.
+- **Aviso de versión desactualizada:** te advierte si analizas un commit distinto al de la rama principal.
+- **Escaneo desde URL:** `hallazgo scan https://github.com/org/repo` clona en una carpeta temporal y registra el commit exacto analizado.
+- **Triage interactivo:** confirmas o descartas cada candidato, y los descartes se recuerdan.
+- **Asistente CVSS 4.0** para calcular la severidad.
+- **Reporte CVD** en español o inglés, basado en la norma ISO/IEC 29147.
+- **Borrador de registro CVE** en formato JSON 5.1, listo para entregar al CNA.
+- **Seguimiento de la divulgación:** estados, timeline, avisos de seguimiento a los 7, 14 y 30 días, y bloqueo de publicación anticipada.
+- **SARIF 2.1.0** para GitHub Code Scanning y pipelines de CI.
+- **Búsqueda del canal de reporte:** lee `SECURITY.md`, `security.txt` y GitHub Security Advisories.
+
+## Instalación
+
+Requiere Python 3.11 o superior y git. En Kali Linux, Debian o Ubuntu:
+
+```bash
+sudo apt install -y pipx git
+pipx ensurepath                 # luego abre una terminal nueva
+git clone https://github.com/RodBarrera/hallazgo.git
+cd hallazgo
+pipx install .                  # instala Hallazgo y Semgrep en un entorno aislado
+hallazgo version
+```
+
+Opcional, para evitar los límites de las APIs al consultar CVE publicados: exporta `GITHUB_TOKEN`
+(token de solo lectura de repositorios públicos) y `NVD_API_KEY` ([llave gratuita de NVD](https://nvd.nist.gov/developers/request-an-api-key)).
+
+📘 **Paso a paso completo en Kali con VMware:** [docs/GUIA_KALI.md](docs/GUIA_KALI.md)
+
+## Uso rápido
+
+```bash
+mkdir ~/hallazgo-trabajo && cd ~/hallazgo-trabajo
+hallazgo init                                        # configuración y aceptación de uso responsable
+hallazgo conocidas https://github.com/org/repo       # CVE ya publicados del proyecto
+hallazgo scan https://github.com/org/repo            # escanea y cruza con esos CVE (dos cuadros)
+hallazgo triage                                      # confirmar (c), descartar (d), saltar (s)
+hallazgo cvss HLZ-2026-0001                          # severidad CVSS 4.0
+hallazgo editar HLZ-2026-0001 --impacto "..." --reproduccion @pasos.md
+hallazgo report HLZ-2026-0001 --out reporte.md       # reporte para el mantenedor
+hallazgo cve HLZ-2026-0001 --out cve.json            # borrador de CVE
+hallazgo status HLZ-2026-0001 --set reported --via "security@proyecto.org"
+hallazgo status                                      # todos los casos y sus plazos
+```
+
+Ejemplo de salida de `hallazgo scan` sobre una de las apps de prueba del proyecto (una carpeta local sin repositorio, por eso todo queda en el cuadro 2):
+
+```
+╭───────────────────────────────────────── Resultado ──────────────────────────────────────────╮
+│ Proyecto: vuln_node  commit: —                                                               │
+│ Candidatos: 5   Dependencias con CVE conocido: 0   Descartados por triage: 0                 │
+│ Avisos publicados del proyecto: 0   Posiblemente ya conocidos: 0   Sin antecedentes: 5       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+Nota: La carpeta no es un repositorio git con remoto 'origin', así que no se consultaron GitHub
+ni NVD (solo OSV por paquete, si el proyecto publica uno). Para un cruce completo, escanea la
+URL del repositorio.
+
+Cuadro 2 · Sin antecedentes conocidos — no coinciden con ningún aviso publicado; pueden existir
+reportes privados aún no divulgados
+┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
+┃ # ┃ Severidad ┃ Confianza ┃ CWE     ┃ Regla                ┃ Ubicación    ┃
+┡━━━╇━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
+│ 1 │ high      │ alta      │ CWE-78  │ js-command-injection │ server.js:12 │
+│ 2 │ high      │ alta      │ CWE-95  │ js-code-injection    │ server.js:20 │
+│ 3 │ high      │ media     │ CWE-89  │ js-sqli-string-query │ server.js:24 │
+│ 4 │ medium    │ media     │ CWE-22  │ js-path-traversal    │ server.js:32 │
+│ 5 │ medium    │ media     │ CWE-601 │ js-open-redirect     │ server.js:36 │
+└───┴───────────┴───────────┴─────────┴──────────────────────┴──────────────┘
+```
+
+Al escanear la URL de un repositorio con avisos publicados, aparece además el **cuadro 1, "Posiblemente ya conocidos"**, con el CVE relacionado y el motivo de la coincidencia, por ejemplo: *"la corrección de este aviso modificó este mismo archivo; mismo tipo de falla (CWE-77, CWE-78)"*.
+
+### Comandos
+
+| Comando | Qué hace |
+| --- | --- |
+| `init` | Crea `hallazgo.toml` y la carpeta `.hallazgo/` en tu espacio de trabajo |
+| `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--json` |
+| `conocidas <URL\|carpeta>` | Lista los CVE y avisos ya publicados del proyecto; `--archivos` muestra qué archivos cambió cada corrección |
+| `hallazgos` | Muestra los candidatos del último escaneo |
+| `triage` | Revisión interactiva de candidatos; `--todos` incluye los de confianza baja |
+| `cvss <ID>` | Asistente CVSS 4.0 |
+| `editar <ID>` | Completa el impacto, la reproducción, las versiones y el fabricante |
+| `report <ID>` | Reporte CVD en Markdown (`--lang es\|en`) |
+| `cve <ID>` | Borrador CVE JSON 5.1 |
+| `status [<ID>]` | Tabla de casos, o actualización del estado y el timeline |
+| `contacto <carpeta\|URL>` | Busca el canal de reporte de seguridad del proyecto |
+
+## Laboratorio y métricas
+
+El directorio [`lab/`](lab/LAB.md) prepara un laboratorio con aplicaciones vulnerables a propósito
+y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 0.1.0:
+
+| Objetivo | Lenguaje | Candidatos | Observaciones |
+| --- | --- | --- | --- |
+| Apps de prueba del proyecto | Python, PHP, JS | 22 | 100 % de las fallas plantadas detectadas, 0 falsos positivos en código seguro |
+| [DVWA](https://github.com/digininja/DVWA) | PHP | 22 | 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
+| [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
+| [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
+| [PyGoat](https://github.com/adeyosemanputra/pygoat) | Python | 29 | La mayoría son `debug=True`, que se marcan como informativos |
+
+**Limitaciones conocidas:**
+
+- El análisis mira un archivo a la vez, así que no sigue un dato que pasa de un archivo a otro. Por eso no detecta la mayoría de los XSS ni la inclusión de archivos de DVWA.
+- No entiende las validaciones dentro de condiciones, como `if (is_numeric($x))`.
+
+## Hoja de ruta
+
+- [x] **Fase 0:** modelo de datos, CLI, detector Semgrep, reporte CVD
+- [x] **Fase 1:** OSV, secretos, triage interactivo, SARIF, CVE JSON, escaneo desde URL
+- [x] Seguimiento de divulgación y asistente CVSS 4.0 (adelantados de la fase 2)
+- [x] Cruce con CVE ya publicados del proyecto (GitHub, OSV, NVD) y aviso de versión desactualizada
+- [ ] Análisis entre archivos y alcanzabilidad desde entradas públicas
+- [ ] Reconocer validaciones (`is_numeric`, `filter_var`, `isinstance`) para bajar los falsos positivos
+- [ ] Reglas para Go y Java
+- [ ] Reglas de IaC: Dockerfile, Kubernetes
+- [ ] Interfaz de triage con Textual
+- [ ] Publicación en PyPI
+
+## Uso responsable
+
+Hallazgo es una herramienta **defensiva**: solo lee código en tu máquina, no envía tráfico a sistemas
+desplegados y no genera exploits.
+
+- Analiza solo código que tienes derecho a revisar.
+- Reproduce las fallas únicamente en tu propio entorno, por ejemplo una VM con Docker publicado en `127.0.0.1`.
+- Reporta lo que encuentres al mantenedor de forma privada y respeta el plazo de divulgación acordado.
+- En Chile, probar una falla contra sistemas de terceros sin autorización puede constituir acceso ilícito (Ley 21.459, modificada por la Ley 21.663).
+
+Referencias: [ISO/IEC 29147](https://www.iso.org/standard/72311.html) · [CERT/CC Guide to Coordinated Vulnerability Disclosure](https://certcc.github.io/CERT-Guide-to-CVD/) · [CVE Program](https://www.cve.org)
+
+## Contribuir
+
+Las contribuciones son bienvenidas, en especial reglas nuevas con sus casos de prueba.
+Lee [CONTRIBUTING.md](CONTRIBUTING.md). Para reportar una vulnerabilidad **en Hallazgo**,
+sigue [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+[Apache-2.0](LICENSE)
+
+---
+
+## English
+
+**Hallazgo** ("finding" in Spanish) is an open source static analysis tool that detects vulnerabilities
+in source code and turns every human-confirmed finding into a coordinated disclosure package:
+a maintainer report (ISO/IEC 29147 style, Spanish or English), a CVE JSON 5.1 draft for the CNA,
+SARIF output for CI, and a disclosure tracker with a 90-day deadline and follow-up reminders.
+
+```bash
+pipx install .
+hallazgo init && hallazgo scan https://github.com/org/repo && hallazgo triage
+```
+
+It is defensive by design: it only reads code on your machine, never sends traffic to deployed systems,
+and never generates exploits. The CLI is currently in Spanish; English contributions are welcome.

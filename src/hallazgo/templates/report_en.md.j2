@@ -1,0 +1,59 @@
+# Vulnerability report: {{ c.finding.title }}
+
+| Field | Value |
+| --- | --- |
+| Internal ID | {{ c.id }} |
+| Project | {{ c.project.name }} |
+| Source analyzed | {{ c.project.source }} |
+| Version / ref | {{ c.project.ref or "default branch" }} |
+| Commit | {{ c.project.commit or "n/a" }} |
+| Affected versions | {{ c.versions_affected or "to be confirmed with the maintainer" }} |
+| Weakness | {{ c.finding.cwe | join(", ") or "to be classified" }} |
+| Severity (CVSS 4.0) | {% if c.cvss_vector %}{{ c.cvss_score }} ({{ c.cvss_severity }}) — `{{ c.cvss_vector }}`{% else %}pending{% endif %} |
+| Proposed disclosure date | {{ disclosure_date }} ({{ c.disclosure_days }} days after report) |
+
+## Summary
+
+{{ c.finding.description }}
+
+## Location
+
+File `{{ c.finding.location.path }}`{% if c.finding.location.start_line %}{% if c.finding.location.end_line > c.finding.location.start_line %}, lines {{ c.finding.location.start_line }}–{{ c.finding.location.end_line }}{% else %}, line {{ c.finding.location.start_line }}{% endif %}{% endif %}.
+
+{% if c.finding.location.snippet %}
+```
+{{ c.finding.location.snippet }}
+```
+{% endif %}
+
+## Impact
+
+{{ c.impact or "_Describe what an attacker can achieve and under which deployment conditions._" }}
+
+## Steps to reproduce
+
+{{ c.reproduction or "_Minimal steps to confirm the issue in a local test environment. Do not include a weaponized exploit._" }}
+
+## Suggested remediation
+
+{{ c.finding.remediation or "_Propose a fix or a temporary mitigation._" }}
+
+{% if c.finding.references %}
+## References
+
+{% for r in c.finding.references %}- {{ r }}
+{% endfor %}
+{% endif %}
+
+## Coordinated disclosure
+
+This report is shared privately following a coordinated vulnerability disclosure process
+(ISO/IEC 29147). I propose publishing details on **{{ disclosure_date }}**, or earlier if a
+fixed release is available, and I am happy to adjust the date if you need more time.
+
+Please confirm receipt and, if applicable, request a CVE identifier.
+
+{% if credit %}Requested credit: **{{ credit }}**{% endif %}
+
+---
+_Found with the help of Hallazgo {{ version }} and manually verified by the researcher._

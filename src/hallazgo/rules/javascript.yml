@@ -1,0 +1,187 @@
+rules:
+  - id: js-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Datos de la petición HTTP llegan a child_process.exec (inyección de comandos).
+    metadata:
+      title: Inyección de comandos del sistema operativo
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      confidence: HIGH
+      remediation: Usa execFile/spawn con argumentos en arreglo y sin shell, y valida la entrada.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: "$CP.spawn($CMD, $ARGS, {..., shell: true, ...})"
+
+  - id: js-code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Datos de la petición HTTP se evalúan como código JavaScript.
+    metadata:
+      title: Ejecución de código con eval/Function/vm
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"]
+      confidence: HIGH
+      remediation: Elimina eval y new Function; para datos usa JSON.parse.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: setTimeout($X, ...)
+          - pattern: setInterval($X, ...)
+          - pattern: $VM.runInNewContext(...)
+          - pattern: $VM.runInThisContext(...)
+
+  - id: js-sqli-string-query
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Una consulta SQL se arma concatenando datos de la petición (inyección SQL).
+    metadata:
+      title: Inyección SQL por concatenación
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa consultas parametrizadas (placeholders ? o $1) o el query builder del ORM.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.$queryRawUnsafe($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: js-nosqli-where
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Datos de la petición se usan en una cláusula $where de MongoDB, que ejecuta JavaScript en el servidor.
+    metadata:
+      title: Inyección NoSQL con $where
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      confidence: MEDIUM
+      remediation: Evita $where; usa operadores de consulta y valida tipos.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+    pattern-sinks:
+      - pattern: |
+          {$where: $X}
+
+  - id: js-path-traversal
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Una ruta de archivo depende de datos de la petición sin validar (recorrido de directorios).
+    metadata:
+      title: Recorrido de directorios
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      confidence: MEDIUM
+      remediation: Resuelve la ruta con path.resolve y verifica que empiece con el directorio base permitido.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $FS.readFile(...)
+          - pattern: $FS.readFileSync(...)
+          - pattern: $FS.createReadStream(...)
+          - pattern: $FS.writeFile(...)
+          - pattern: $FS.unlink(...)
+          - pattern: $RES.sendFile(...)
+          - pattern: $RES.download(...)
+
+  - id: js-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: La respuesta redirige a una URL controlada por el usuario (redirección abierta).
+    metadata:
+      title: Redirección abierta
+      cwe: ["CWE-601: URL Redirection to Untrusted Site"]
+      confidence: MEDIUM
+      remediation: Redirige solo a rutas relativas o a una lista de destinos permitidos.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.params
+    pattern-sinks:
+      - pattern: $RES.redirect(...)
+
+  - id: js-reflected-xss-send
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Datos de la petición se envían en una respuesta HTML sin escapar (XSS reflejado).
+    metadata:
+      title: Cross-site scripting reflejado
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: LOW
+      remediation: Escapa la salida o usa un motor de plantillas con autoescape; define Content-Type adecuado.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escape(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: $X.escape(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RES.send(...)
+          - pattern: $RES.write(...)
+          - pattern: $RES.end(...)
+
+  - id: js-insecure-deserialization
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Datos de la petición se deserializan con node-serialize/funcster, que ejecutan funciones embebidas.
+    metadata:
+      title: Deserialización insegura
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      confidence: HIGH
+      remediation: Usa JSON.parse y valida el esquema.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.body
+          - pattern: $REQ.cookies
+          - pattern: $REQ.params
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $S.unserialize(...)
+          - pattern: $S.deserialize(...)

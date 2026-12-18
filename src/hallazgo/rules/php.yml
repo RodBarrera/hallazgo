@@ -1,0 +1,171 @@
+rules:
+  - id: php-sqli-superglobal
+    languages: [php]
+    severity: ERROR
+    message: Datos de una superglobal ($_GET, $_POST, $_REQUEST, $_COOKIE) llegan a una consulta SQL sin parametrizar.
+    metadata:
+      title: Inyección SQL con datos de la petición
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa sentencias preparadas (PDO::prepare o mysqli_prepare) con parámetros enlazados.
+      references: ["https://cwe.mitre.org/data/definitions/89.html"]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: $DB->quote(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: mysqli_query($C, $Q, ...)
+          - pattern: mysql_query($Q, ...)
+          - pattern: pg_query(...)
+          - pattern: $DB->query(...)
+          - pattern: $DB->exec(...)
+          - pattern: $DB->get_results(...)
+          - pattern: $DB->get_var(...)
+          - pattern: $DB->get_row(...)
+
+  - id: php-command-injection
+    languages: [php]
+    severity: ERROR
+    message: Datos de la petición llegan a una función que ejecuta comandos del sistema.
+    metadata:
+      title: Inyección de comandos del sistema operativo
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      confidence: HIGH
+      remediation: Evita ejecutar comandos; si es necesario usa escapeshellarg y una lista permitida.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escapeshellarg(...)
+          - pattern: intval(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: system(...)
+          - pattern: exec(...)
+          - pattern: shell_exec(...)
+          - pattern: passthru(...)
+          - pattern: popen(...)
+          - pattern: proc_open(...)
+          - pattern: "`...`"
+
+  - id: php-code-injection
+    languages: [php]
+    severity: ERROR
+    message: Datos de la petición se evalúan como código PHP.
+    metadata:
+      title: Ejecución de código con eval/assert
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"]
+      confidence: HIGH
+      remediation: Elimina eval/assert sobre datos externos.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: assert(...)
+          - pattern: create_function(...)
+
+  - id: php-file-inclusion
+    languages: [php]
+    severity: ERROR
+    message: Una ruta incluida con include/require depende de datos de la petición (inclusión de archivos).
+    metadata:
+      title: Inclusión de archivos local o remota (LFI/RFI)
+      cwe: ["CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program"]
+      confidence: HIGH
+      remediation: Usa una lista permitida de archivos y nunca incluyas rutas construidas con datos externos.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: basename(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: include $X;
+          - pattern: include_once $X;
+          - pattern: require $X;
+          - pattern: require_once $X;
+          - pattern: include($X);
+          - pattern: include_once($X);
+          - pattern: require($X);
+          - pattern: require_once($X);
+
+  - id: php-unserialize
+    languages: [php]
+    severity: ERROR
+    message: Se deserializan datos de la petición con unserialize, lo que permite inyección de objetos.
+    metadata:
+      title: Deserialización insegura (inyección de objetos PHP)
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      confidence: HIGH
+      remediation: Usa json_decode, o unserialize con ['allowed_classes' => false].
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sinks:
+      - patterns:
+          - pattern: unserialize(...)
+          - pattern-not: unserialize($X, ['allowed_classes' => false])
+
+  - id: php-reflected-xss
+    languages: [php]
+    severity: WARNING
+    message: Datos de la petición se imprimen en la respuesta sin escapar (XSS reflejado).
+    metadata:
+      title: Cross-site scripting reflejado
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: MEDIUM
+      remediation: Escapa la salida con htmlspecialchars($x, ENT_QUOTES, 'UTF-8') o usa un motor de plantillas con autoescape.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: htmlspecialchars(...)
+          - pattern: htmlentities(...)
+          - pattern: esc_html(...)
+          - pattern: esc_attr(...)
+          - pattern: intval(...)
+          - pattern: strip_tags(...)
+          # La salida de un comando no es HTML del atacante: ese riesgo lo cubre php-command-injection
+          - pattern: shell_exec(...)
+          - pattern: exec(...)
+          - pattern: system(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: echo ...;
+          - pattern: print(...);
+          - pattern: printf(...);

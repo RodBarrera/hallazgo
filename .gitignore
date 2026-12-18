@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+# Datos locales de trabajo: casos y escaneos pueden contener detalles de fallas no divulgadas
+.hallazgo/
+hallazgo.toml
+*.sarif

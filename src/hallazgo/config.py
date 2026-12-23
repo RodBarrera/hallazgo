@@ -28,6 +28,8 @@ secretos = true
 # Análisis entre archivos: variables compartidas por include/require (PHP) y funciones peligrosas
 # definidas en otro archivo (PHP, Python, JavaScript). Hace el escaneo unas 3 a 5 veces más lento.
 entre_archivos = true
+# Alcanzabilidad: desde qué ruta HTTP o archivo público se llega a cada hallazgo, y si exige iniciar sesión.
+alcance = true
 # Cruzar los hallazgos con vulnerabilidades ya publicadas del proyecto (GitHub, OSV, NVD).
 # Opcional: exporta GITHUB_TOKEN y NVD_API_KEY para evitar los límites de las APIs.
 cruzar_conocidas = true
@@ -61,6 +63,7 @@ class Config:
     osv: bool = True
     secretos: bool = True
     entre_archivos: bool = True
+    alcance: bool = True
     cruzar_conocidas: bool = True
     historial_git: bool = True
     semgrep_extra: list[str] = field(default_factory=list)
@@ -106,6 +109,7 @@ def load_config(root: Path | None = None) -> Config:
         osv=bool(d.get("osv", True)),
         secretos=bool(d.get("secretos", True)),
         entre_archivos=bool(d.get("entre_archivos", True)),
+        alcance=bool(d.get("alcance", True)),
         cruzar_conocidas=bool(d.get("cruzar_conocidas", True)),
         historial_git=bool(d.get("historial_git", True)),
         semgrep_extra=list(d.get("semgrep_extra", [])),

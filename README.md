@@ -45,6 +45,7 @@ flowchart LR
 ## Características
 
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP y JavaScript/TypeScript, etiquetadas con CWE.
+- **Alcanzabilidad:** cada candidato indica si se llega a él desde una entrada pública sin iniciar sesión, solo con sesión, o desde ninguna entrada reconocida. Reconoce archivos PHP, rutas de Flask, FastAPI, Django, Express y controladores de Odoo, y la autenticación por decoradores, middleware, llamadas de verificación y el firewall de GLPI. Muestra el camino, por ejemplo `GET /indirecto → procesar → aquí`, y lo usa para sugerir el vector CVSS.
 - **Análisis entre archivos:** sigue la entrada del usuario a través de `include`/`require` en PHP y hasta funciones peligrosas definidas en otro archivo (PHP, Python y JavaScript), incluso cadenas de dos funciones. Cada hallazgo indica dónde se lee la entrada y por qué función pasa.
 - **Dependencias (SCA):** consulta [OSV.dev](https://osv.dev) para lockfiles de PyPI, npm y Packagist.
 - **Secretos expuestos:** llaves de AWS, tokens de GitHub y Slack, y llaves privadas. El valor siempre se muestra enmascarado.
@@ -125,7 +126,7 @@ Al escanear la URL de un repositorio con avisos publicados, aparece además el *
 | Comando | Qué hace |
 | --- | --- |
 | `init` | Crea `hallazgo.toml` y la carpeta `.hallazgo/` en tu espacio de trabajo |
-| `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--sin-entre-archivos`, `--json` |
+| `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--sin-entre-archivos`, `--sin-alcance`, `--json` |
 | `conocidas <URL\|carpeta>` | Resumen y lista de los CVE y avisos ya publicados del proyecto. Opciones: `--desde`, `--cwe`, `--todos`, `--archivos`, `--out avisos.md` |
 | `hallazgos` | Muestra los candidatos del último escaneo |
 | `triage` | Revisión interactiva de candidatos; `--todos` incluye los de confianza baja |
@@ -143,9 +144,9 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
 | --- | --- | --- | --- |
-| Apps de prueba del proyecto | Python, PHP, JS | 28 | 100 % de las fallas plantadas detectadas (22 en un archivo y 6 entre archivos), 0 falsos positivos en código seguro |
-| [GLPI](https://github.com/glpi-project/glpi) (v0.4) | PHP | 150 | 79 por archivo (1 de confianza media, falso positivo: GLPI valida con `class_exists` y `method_exists`) y 71 entre archivos (14 de confianza media o alta, para revisar). Escaneo de unos 5 minutos |
-| [DVWA](https://github.com/digininja/DVWA) (v0.4) | PHP | 34 | 22 por archivo y 12 entre archivos. Ahora detecta la inclusión de archivos de `fi` y el XSS de `xss_r`, `brute`, `sqli` y `csp`. Siguen 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
+| Apps de prueba del proyecto | Python, PHP, JS | 28 | 100 % de las fallas plantadas detectadas (22 en un archivo y 6 entre archivos), 0 falsos positivos en código seguro. Alcance: 21 de 21 casos correctos en 6 frameworks |
+| [GLPI](https://github.com/glpi-project/glpi) (v0.5) | PHP | 150 | 79 por archivo y 71 entre archivos. Alcance: 105 con login, 1 público (`front/css.php`) y 44 sin entrada reconocida; el firewall de GLPI 11 exige sesión por defecto. Escaneo de unos 5 minutos |
+| [DVWA](https://github.com/digininja/DVWA) (v0.5) | PHP | 34 | 22 por archivo y 12 entre archivos. Alcance: 33 con login (`dvwaPageStartup`) y 1 público (`instructions.php`). Siguen 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
 | [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
 | [PyGoat](https://github.com/adeyosemanputra/pygoat) | Python | 29 | La mayoría son `debug=True`, que se marcan como informativos |
@@ -153,6 +154,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 **Limitaciones conocidas:**
 
 - El análisis entre archivos (v0.4) busca las funciones por nombre: descarta las que tienen el mismo nombre en varias clases, así que no sigue llamadas a métodos polimórficos. En Python y JavaScript no sigue variables globales compartidas entre módulos.
+- El alcance es una pista, no una prueba. `pública` significa que no se encontró ninguna verificación de sesión, no que se haya comprobado el acceso; revísalo en tu despliegue local antes de reportar. `sin entrada` significa que no se encontró cómo se llega, no que el código sea inalcanzable (por ejemplo, métodos que se llaman de forma dinámica o rutas definidas fuera del código).
 - El análisis entre archivos hace el escaneo varias veces más lento en proyectos grandes; se desactiva con `--sin-entre-archivos`.
 - No entiende las validaciones dentro de condiciones, como `if (is_numeric($x))`.
 
@@ -164,7 +166,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Cruce con CVE ya publicados del proyecto (GitHub, OSV, NVD) y aviso de versión desactualizada
 - [x] Commits de corrección desde el historial de git y la base global de GitHub; XSS directo e indirecto (v0.3)
 - [x] Análisis entre archivos: `include` de PHP y funciones peligrosas en otro archivo (v0.4)
-- [ ] Alcanzabilidad desde entradas públicas (rutas HTTP, controladores)
+- [x] Alcanzabilidad desde entradas públicas: rutas HTTP, controladores y autenticación (v0.5)
 - [ ] Reconocer validaciones (`is_numeric`, `filter_var`, `isinstance`) para bajar los falsos positivos
 - [ ] Reglas para Go y Java
 - [ ] Reglas de IaC: Dockerfile, Kubernetes
@@ -201,6 +203,10 @@ sigue [SECURITY.md](SECURITY.md).
 in source code and turns every human-confirmed finding into a coordinated disclosure package:
 a maintainer report (ISO/IEC 29147 style, Spanish or English), a CVE JSON 5.1 draft for the CNA,
 SARIF output for CI, and a disclosure tracker with a 90-day deadline and follow-up reminders.
+
+It follows user input across files (PHP includes and functions defined elsewhere) and tells you, for each
+finding, whether it is reachable from a public HTTP entry point without logging in (Flask, FastAPI, Django,
+Express, Odoo and plain PHP pages), so the most exposed issues come first.
 
 ```bash
 pipx install .

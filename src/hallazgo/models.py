@@ -79,6 +79,15 @@ class KnownMatch(BaseModel):
     affects_analyzed: bool = False
 
 
+class Reach(BaseModel):
+    """Alcanzabilidad del hallazgo desde una entrada pública (ruta HTTP, controlador, archivo PHP)."""
+
+    estado: str                      # publica | autenticada | sin_entrada | desconocido
+    entrada: str = ""                # ej. "GET /ping (app.py:9)" o "front/ticket.php"
+    cadena: list[str] = Field(default_factory=list)   # funciones por las que pasa
+    evidencia: str = ""              # ej. "@login_required" o "Session::checkLoginUser()"
+
+
 class Finding(BaseModel):
     """Un hallazgo crudo o filtrado, todavía sin confirmar por un humano."""
 
@@ -97,6 +106,7 @@ class Finding(BaseModel):
     known_vulnerability: bool = False  # True = ya tiene CVE/OSV: no es material para CVD nuevo
     triage_notes: list[str] = Field(default_factory=list)
     known_matches: list[KnownMatch] = Field(default_factory=list)  # coincidencias con avisos publicados
+    reach: Reach | None = None                                     # alcanzabilidad desde entradas públicas
 
     def compute_fingerprint(self) -> str:
         snippet = " ".join(self.location.snippet.split())

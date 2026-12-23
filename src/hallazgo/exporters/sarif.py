@@ -42,7 +42,8 @@ def build(scan: ScanResult) -> dict:
             "partialFingerprints": {"hallazgo/v1": f.fingerprint},
             "properties": {"confidence": f.confidence.value, "detector": f.detector,
                            "knownMatches": [{"id": m.cve or m.advisory_id, "level": m.level, "url": m.url}
-                                            for m in f.known_matches]},
+                                            for m in f.known_matches],
+                           **({"reach": f.reach.model_dump()} if f.reach else {})},
         })
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",

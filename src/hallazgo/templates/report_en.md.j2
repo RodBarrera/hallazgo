@@ -9,7 +9,8 @@
 | Commit | {{ c.project.commit or "n/a" }} |
 | Affected versions | {{ c.versions_affected or "to be confirmed with the maintainer" }} |
 | Weakness | {{ c.finding.cwe | join(", ") or "to be classified" }} |
-| Severity (CVSS 4.0) | {% if c.cvss_vector %}{{ c.cvss_score }} ({{ c.cvss_severity }}) — `{{ c.cvss_vector }}`{% else %}pending{% endif %} |
+{% if c.finding.reach and c.finding.reach.estado in ['publica', 'autenticada'] %}| Access | {{ 'Unauthenticated' if c.finding.reach.estado == 'publica' else 'Requires login' }}, from {{ c.finding.reach.entrada }}{% if c.finding.reach.cadena %} (path: {{ c.finding.reach.cadena | join(' → ') }}){% endif %} |
+{% endif %}| Severity (CVSS 4.0) | {% if c.cvss_vector %}{{ c.cvss_score }} ({{ c.cvss_severity }}) — `{{ c.cvss_vector }}`{% else %}pending{% endif %} |
 | Proposed disclosure date | {{ disclosure_date }} ({{ c.disclosure_days }} days after report) |
 
 ## Summary

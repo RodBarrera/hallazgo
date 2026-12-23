@@ -1,5 +1,32 @@
 # Cambios
 
+## 0.5.0 — 2026-12-23
+
+- Nuevo: **alcanzabilidad desde entradas públicas** (`reach.py`), activada por defecto. Cada candidato
+  indica si se llega a él **sin iniciar sesión** (`pública`), **con sesión** (`con login`) o si ninguna
+  entrada reconocida llega a ese código (`sin entrada`).
+  - *Entradas que reconoce:* archivos PHP que se abren directo desde el navegador (y los que estos
+    incluyen), rutas de Flask, FastAPI, Django (`urls.py`, funciones y vistas de clase), Express
+    (manejadores en línea o en otro archivo) y controladores de Odoo (`auth='public'`/`'user'`).
+  - *Autenticación:* decoradores (`@login_required`, `@jwt_required`…), `Depends(get_current_user)`,
+    mixins de Django, middleware de Express, llamadas como `require_login()`, `Session::check…()` o
+    `dvwaPageStartup(array('authenticated'))`, y el firewall central de GLPI 11, que exige sesión por
+    defecto salvo una lista de rutas `no_check`.
+  - *Camino:* sigue las llamadas entre funciones (nombres únicos, hasta 6 niveles) y muestra el camino,
+    por ejemplo `GET /indirecto → indirecto → procesar → aquí`.
+  - Excluye los scripts de consola (carpetas `bin/`, `cli/`, `scripts/`, `tools/` o con verificación de
+    `PHP_SAPI`).
+- Columna **Alcance** en `scan` y en `hallazgos`, resumen en el panel de resultado, y orden con lo
+  público primero dentro de cada severidad. El `triage` muestra la entrada, el camino y la evidencia.
+- El asistente `cvss` propone `AV:N` y `PR:N` (pública) o `PR:L` (con login) según el alcance.
+- El reporte CVD agrega la fila **Acceso** y el SARIF la propiedad `reach`.
+- Opción `alcance` en `hallazgo.toml` y `--sin-alcance` en `scan`. Toma pocos segundos (GLPI: 6 s).
+- Medido: DVWA, 33 de 34 candidatos con login y 1 público (`instructions.php`, que en efecto no pide
+  sesión); GLPI, 105 con login, 1 público (`front/css.php`, marcado `no_check` por el firewall) y 44 sin
+  entrada reconocida (métodos de clases que se llaman de forma dinámica).
+- Nuevas apps de prueba en `tests/fixtures_alcance/` (Flask, FastAPI, Django, Express, PHP y Odoo) con
+  21 casos marcados.
+
 ## 0.4.0 — 2026-12-23
 
 - Nuevo: **análisis entre archivos** (`detectors/interfile.py`), activado por defecto.

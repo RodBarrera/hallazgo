@@ -26,9 +26,9 @@ def score(vector: str) -> tuple[float, str]:
     return float(c.base_score), str(c.severity)
 
 
-def ask(console: Console, current: str | None = None) -> tuple[str, float, str]:
+def ask(console: Console, current: str | None = None, defaults: dict | None = None) -> tuple[str, float, str]:
     console.print("[bold]Asistente CVSS 4.0[/bold] — responde según el impacto real en un despliegue típico.\n")
-    prev = {}
+    prev = dict(defaults or {})
     if current and current.startswith("CVSS:4.0/"):
         prev = dict(p.split(":") for p in current.split("/")[1:] if ":" in p)
     parts = []

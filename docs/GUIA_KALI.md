@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.4.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.5.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -213,6 +213,13 @@ entrada se lee en un archivo y llega a una operación peligrosa en otro, ya sea 
 o a través de una función definida en otro archivo. En el triage verás dónde se lee la entrada y por
 qué función pasa. Este análisis hace el escaneo más lento; si necesitas un resultado rápido, agrega
 `--sin-entre-archivos`.
+
+La columna **Alcance** indica cómo se llega a cada candidato: `pública` (desde una ruta o página que no
+pide iniciar sesión), `con login` (la entrada exige sesión) o `sin entrada` (no se encontró ninguna
+entrada que llegue a ese código). Dentro de cada severidad, lo público aparece primero, porque es lo
+más grave. En el triage verás la entrada exacta, el camino de funciones y la verificación de sesión
+encontrada. Es una pista: confírmala en tu despliegue local antes de reportar. Para omitirla, agrega
+`--sin-alcance`.
 
 Para ver de nuevo el último resultado: `hallazgo hallazgos`
 
@@ -642,7 +649,7 @@ pipx uninstall hallazgo
 ```bash
 hallazgo init                                   # crear espacio de trabajo
 hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
-hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos]
+hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos] [--sin-alcance]
 hallazgo hallazgos                              # ver el último escaneo
 hallazgo triage [--todos]                       # confirmar o descartar candidatos
 hallazgo cvss <ID>                              # severidad CVSS 4.0

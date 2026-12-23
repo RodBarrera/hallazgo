@@ -16,6 +16,7 @@ from rich.table import Table
 
 from . import __version__, contact, cvss_wizard, triage
 from . import known as known_mod
+from . import reach as reach_mod
 from .config import ACCEPTANCE_TEXT, DEFAULT_CONFIG, load_config
 from .detectors.osv_detector import OSVDetector
 from .detectors.secrets_detector import SecretsDetector
@@ -54,6 +55,10 @@ CWE_NAMES = {
     "CWE-434": "Subida de archivos", "CWE-1336": "Inyección de plantillas", "CWE-611": "XXE", "CWE-798": "Credenciales embebidas",
     "CWE-269": "Privilegios", "CWE-640": "Recuperación de contraseña", "CWE-613": "Sesión", "CWE-20": "Validación de entrada",
 }
+
+REACH_ORDER = {"publica": 0, "autenticada": 1, "desconocido": 2, "sin_entrada": 3}
+REACH_LABEL = {"publica": "[bold red]pública[/]", "autenticada": "[yellow]con login[/]",
+               "sin_entrada": "[dim]sin entrada[/]", "desconocido": "[dim]?[/]"}
 
 SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
 FOLLOW_UPS = (7, 14, 30)
@@ -108,6 +113,7 @@ def scan(
     sin_historial: bool = typer.Option(False, "--sin-historial", help="No descargar el historial de git para el cruce"),
     sin_entre_archivos: bool = typer.Option(False, "--sin-entre-archivos",
                                             help="Omitir el análisis entre archivos (más rápido)"),
+    sin_alcance: bool = typer.Option(False, "--sin-alcance", help="No calcular el alcance desde entradas públicas"),
     as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
 ):
     """Analiza un proyecto, lo cruza con sus vulnerabilidades ya publicadas y guarda los candidatos."""
@@ -132,6 +138,17 @@ def scan(
                 except Exception as e:  # un detector caído no debe botar el escaneo
                     errors.append(f"{d.name}: {e}")
         findings, discarded = triage.run(raw, cfg.excluir)
+        reach_stats: dict[str, int] = {}
+        if cfg.alcance and not sin_alcance:
+            with console.status("Buscando entradas públicas y calculando el alcance de cada hallazgo…"):
+                try:
+                    reach_stats = reach_mod.annotate(findings, path)
+                except Exception as e:
+                    errors.append(f"alcance: {type(e).__name__}: {str(e)[:160]}")
+            # dentro de cada severidad, lo público primero
+            findings.sort(key=lambda f: (f.known_vulnerability, triage.SEVERITY_ORDER[f.severity],
+                                         REACH_ORDER.get(f.reach.estado if f.reach else "", 4),
+                                         triage.CONF_ORDER[f.confidence]))
         result = ScanResult(project=info, started=started, finished=datetime.now(),
                             detectors=[d.name for d in detectors], findings=findings,
                             discarded=discarded, errors=errors)
@@ -181,13 +198,18 @@ def _findings_table(items: list[tuple[int, "Finding"]], with_known: bool) -> Tab
     t = Table(show_lines=with_known)
     for col in ("#", "Severidad", "Confianza", "CWE"):
         t.add_column(col, no_wrap=True)
+    with_reach = any(f.reach for _, f in items)
+    if with_reach:
+        t.add_column("Alcance", no_wrap=True)
     t.add_column("Regla", overflow="fold")
     t.add_column("Ubicación", overflow="fold")
     if with_known:
         t.add_column("Aviso publicado", overflow="fold")
     for i, f in items:
-        row = [str(i), f"[{SEV_STYLE[f.severity.value]}]{f.severity.value}[/]", f.confidence.value,
-               ",".join(f.cwe), f.rule_id, f"{f.location.path}:{f.location.start_line}"]
+        row = [str(i), f"[{SEV_STYLE[f.severity.value]}]{f.severity.value}[/]", f.confidence.value, ",".join(f.cwe)]
+        if with_reach:
+            row.append(REACH_LABEL.get(f.reach.estado, "—") if f.reach else "[dim]—[/dim]")
+        row += [f.rule_id, f"{f.location.path}:{f.location.start_line}"]
         if with_known:
             lines = []
             for m in f.known_matches:
@@ -212,6 +234,13 @@ def _print_findings(result: ScanResult) -> None:
         head += (f"\nAvisos publicados del proyecto: {result.known_advisories}   "
                  f"Posiblemente ya conocidos: [yellow]{len(matched)}[/yellow]   "
                  f"Sin antecedentes: [bold green]{len(unmatched)}[/bold green]")
+    reached = [f.reach.estado for f in new if f.reach]
+    if reached:
+        from collections import Counter
+        c = Counter(reached)
+        head += (f"\nAlcance: [bold red]{c.get('publica', 0)} públicos[/]   "
+                 f"[yellow]{c.get('autenticada', 0)} con login[/]   {c.get('sin_entrada', 0)} sin entrada reconocida"
+                 + (f"   {c['desconocido']} sin entradas en el proyecto" if c.get("desconocido") else ""))
     console.print(Panel(head, title="Resultado"))
     if result.known_note:
         console.print(f"[dim]Nota: {result.known_note}[/dim]")
@@ -261,6 +290,19 @@ def list_findings():
     _print_findings(last)
 
 
+def _reach_text(r) -> str:
+    camino = (" → ".join(r.cadena) + " → aquí") if r.cadena else ""
+    if r.estado == "publica":
+        return (f"[bold red]Alcance: accesible SIN autenticación[/] desde {r.entrada}"
+                + (f"\n  camino: {camino}" if camino else "") + f"\n  [dim]{r.evidencia}[/dim]")
+    if r.estado == "autenticada":
+        return (f"[yellow]Alcance: requiere iniciar sesión[/] — entrada {r.entrada} ({r.evidencia})"
+                + (f"\n  camino: {camino}" if camino else ""))
+    if r.estado == "sin_entrada":
+        return "[dim]Alcance: ninguna entrada reconocida llega a este código (puede no usarse, o la entrada no se reconoció)[/dim]"
+    return f"[dim]Alcance: {r.evidencia}[/dim]"
+
+
 @app.command("triage")
 def triage_cmd(
     todos: bool = typer.Option(False, "--todos", help="Incluir confianza baja"),
@@ -279,7 +321,8 @@ def triage_cmd(
         console.print("No hay candidatos pendientes. Prueba con [bold]--todos[/bold].")
         return
     # Primero los que no coinciden con ningún aviso publicado: son los candidatos a falla nueva
-    pending.sort(key=lambda f: (bool(f.known_matches), any(m.level == "probable" for m in f.known_matches)))
+    pending.sort(key=lambda f: (bool(f.known_matches), any(m.level == "probable" for m in f.known_matches),
+                                REACH_ORDER.get(f.reach.estado if f.reach else "", 4)))
     console.print(f"{len(pending)} candidatos. Responde [bold]c[/bold]=confirmar, [bold]d[/bold]=descartar, "
                   "[bold]s[/bold]=saltar, [bold]q[/bold]=salir.\n")
     for i, f in enumerate(pending, 1):
@@ -289,6 +332,8 @@ def triage_cmd(
                 f"{f.location.path}:{f.location.start_line}")
         if f.triage_notes:
             body += "\n[dim]" + " ".join(f.triage_notes) + "[/dim]"
+        if f.reach:
+            body += "\n\n" + _reach_text(f.reach)
         if f.known_matches:
             body += "\n\n[bold yellow]Posiblemente ya conocido:[/bold yellow]"
             for m in f.known_matches:
@@ -323,7 +368,13 @@ def cvss(case_id: str):
     """Asistente para calcular la severidad CVSS 4.0 de un caso."""
     _, store = _store()
     case = store.load_case(case_id)
-    vector, score, sev = cvss_wizard.ask(console, case.cvss_vector)
+    defaults = {}
+    r = case.finding.reach
+    if r and r.estado in ("publica", "autenticada") and not case.cvss_vector:
+        defaults = {"AV": "N", "PR": "N" if r.estado == "publica" else "L"}
+        console.print(f"[dim]Valores sugeridos por el alcance ({r.estado}, {r.entrada}): "
+                      f"AV={defaults['AV']}, PR={defaults['PR']}[/dim]\n")
+    vector, score, sev = cvss_wizard.ask(console, case.cvss_vector, defaults)
     case.cvss_vector, case.cvss_score, case.cvss_severity = vector, score, sev
     case.log("Severidad CVSS 4.0 calculada", f"{score} {vector}")
     store.save_case(case)

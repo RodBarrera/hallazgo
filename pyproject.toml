@@ -1,20 +1,37 @@
 [build-system]
-requires = ["hatchling>=1.21"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "hallazgo"
-version = "0.9.0"
-description = "Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada (CVD)."
+dynamic = ["version"]
+description = "Busca vulnerabilidades en código open source, las cruza con los CVE ya publicados y documenta cada hallazgo para una divulgación coordinada (CVD)."
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Jorge Barrera Espinoza" }]
-keywords = ["security", "sast", "sca", "cvd", "cve", "vulnerability-disclosure"]
+keywords = ["security", "sast", "sca", "cvd", "cve", "vulnerability-disclosure", "semgrep", "iac",
+            "seguridad", "divulgacion-coordinada"]
 classifiers = [
-  "Programming Language :: Python :: 3",
-  "Topic :: Security",
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
+  "Environment :: Console :: Curses",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: System Administrators",
+  "Natural Language :: Spanish",
+  "Natural Language :: English",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
 ]
 dependencies = [
   "typer>=0.12",
@@ -28,11 +45,25 @@ dependencies = [
   "textual>=1.0,<9",
 ]
 
+[project.urls]
+Repositorio = "https://github.com/RodBarrera/hallazgo"
+"Guía en Kali" = "https://github.com/RodBarrera/hallazgo/blob/main/docs/GUIA_KALI.md"
+Cambios = "https://github.com/RodBarrera/hallazgo/blob/main/CHANGELOG.md"
+Problemas = "https://github.com/RodBarrera/hallazgo/issues"
+Seguridad = "https://github.com/RodBarrera/hallazgo/blob/main/SECURITY.md"
+
 [project.scripts]
 hallazgo = "hallazgo.cli:app"
 
+[tool.hatch.version]
+path = "src/hallazgo/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/hallazgo"]
+
+[tool.hatch.build.targets.sdist]
+# El paquete fuente lleva el código, los tests y la documentación; no el laboratorio ni la CI
+include = ["src/hallazgo", "tests", "docs/GUIA_KALI.md", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md"]
 
 [tool.pytest.ini_options]
 # Los tests importan el código desde src/ aunque la instalación editable apunte a otra ruta

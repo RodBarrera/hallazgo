@@ -1,5 +1,20 @@
 # Cambios
 
+## 1.0.0 — 2026-12-23
+
+- **Publicado en PyPI**: `pipx install hallazgo` y `pipx upgrade hallazgo`.
+- Nuevo workflow `publicar` (`.github/workflows/publish.yml`) con Trusted Publishing: al subir una
+  etiqueta `vX.Y.Z` corre los tests en Python 3.11, 3.12 y 3.13, construye el paquete, verifica que la
+  etiqueta coincida con la versión, espera tu aprobación y publica en PyPI con atestaciones (PEP 740).
+  Después crea la release de GitHub con los archivos y las notas de este CHANGELOG. A mano, publica en
+  TestPyPI para probar. No hay tokens de PyPI guardados en ningún lado.
+- La versión se define en un solo lugar (`src/hallazgo/__init__.py`).
+- Metadatos completos para PyPI: clasificadores, enlaces al repositorio, a la guía, a los cambios y a la
+  política de seguridad, y licencia según PEP 639.
+- El README usa enlaces absolutos y una captura PNG, para que se vea igual en PyPI que en GitHub.
+- Nueva guía: [docs/PUBLICAR.md](https://github.com/RodBarrera/hallazgo/blob/main/docs/PUBLICAR.md).
+- Con esto se completa la hoja de ruta inicial.
+
 ## 0.9.0 — 2026-12-23
 
 - Nuevo: **interfaz de triage en la terminal** (`tui.py`, con Textual). `hallazgo triage` la abre por

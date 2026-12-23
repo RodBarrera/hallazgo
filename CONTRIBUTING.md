@@ -14,7 +14,7 @@ pytest -q
 
 ## Agregar o mejorar una regla
 
-1. Edita el archivo del lenguaje en `src/hallazgo/rules/` (`python.yml`, `php.yml` o `javascript.yml`).
+1. Edita el archivo del lenguaje en `src/hallazgo/rules/` (`python.yml`, `php.yml`, `javascript.yml`, `go.yml`, `java.yml`, `docker.yml` o `kubernetes.yml`).
 2. Cada regla necesita estos campos en `metadata`:
    - `title`: título corto en español.
    - `cwe`: lista con el formato `"CWE-89: Nombre"`.
@@ -30,6 +30,11 @@ pytest -q
 - No incluyas detalles de vulnerabilidades **no divulgadas** de proyectos reales: ni en issues, ni en PRs, ni en los fixtures. Los fixtures deben ser código sintético.
 - Mantén los mensajes de la CLI en español.
 
+## Publicar una versión (mantenedores)
+
+Las versiones se publican en PyPI desde GitHub Actions, sin tokens, al subir una etiqueta `vX.Y.Z`. El paso
+a paso está en [docs/PUBLICAR.md](https://github.com/RodBarrera/hallazgo/blob/main/docs/PUBLICAR.md).
+
 ## Reportar una vulnerabilidad en Hallazgo
 
-No abras un issue público. Sigue [SECURITY.md](SECURITY.md).
+No abras un issue público. Sigue [SECURITY.md](https://github.com/RodBarrera/hallazgo/blob/main/SECURITY.md).

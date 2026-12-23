@@ -126,6 +126,10 @@ cd ~/Documents/hallazgo
 pipx install .
 ```
 
+> Si solo quieres usar Hallazgo, sin el código fuente, basta con `pipx install hallazgo` (desde PyPI) y
+> puedes saltarte el paso 2. Esta guía instala desde el código porque así puedes correr los tests y
+> modificar las reglas.
+
 La primera vez tarda uno o dos minutos, porque también descarga Semgrep.
 
 ```bash
@@ -133,7 +137,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.9.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 1.0.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -624,7 +628,7 @@ Si no quieres que tu correo personal quede en el historial público, en GitHub v
 1. **Settings → Security → Private vulnerability reporting → Enable.** Así funciona el `SECURITY.md` del proyecto: el proyecto debe practicar lo que promueve.
 2. **Actions:** revisa que el workflow `tests` termine en verde después del primer push.
 3. **About (engranaje en la página principal):** agrega temas como `security`, `sast`, `vulnerability-disclosure`, `cve`, `semgrep`, `python` y `chile`.
-4. **Releases → Draft a new release:** crea el tag de la versión (por ejemplo `v0.3.0`), márcalo como *pre-release* y adjunta el zip.
+4. **Releases y PyPI:** desde la v1.0, al subir una etiqueta `vX.Y.Z` el workflow `publicar` publica en PyPI y crea la release de GitHub. La primera vez hay que configurar PyPI: sigue [PUBLICAR.md](PUBLICAR.md).
 
 ---
 

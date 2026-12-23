@@ -1,0 +1,105 @@
+# Publica Hallazgo en PyPI con Trusted Publishing (OIDC): no hay tokens ni contraseñas guardados en GitHub.
+# - Al subir una etiqueta vX.Y.Z: tests → paquete → PyPI → release de GitHub con los archivos.
+# - A mano (Actions → publicar → Run workflow): tests → paquete → TestPyPI, para probar antes.
+name: publicar
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e . pytest
+      - run: pytest -q
+
+  paquete:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Construir el paquete (wheel y código fuente)
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+      - name: La etiqueta debe coincidir con la versión del paquete
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(python -c "import re,pathlib; print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/hallazgo/__init__.py').read_text()).group(1))")
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::La etiqueta ${GITHUB_REF_NAME} no coincide con la versión $version de src/hallazgo/__init__.py"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: paquete
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/hallazgo/
+    permissions:
+      id-token: write          # para el intercambio OIDC con PyPI
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # para crear la release de GitHub
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - name: Crear la release con las notas del CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$0 ~ "^## "v" " {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notas.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Hallazgo $version" --notes-file notas.md
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: paquete
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/hallazgo/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/

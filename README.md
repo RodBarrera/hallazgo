@@ -5,12 +5,12 @@
 **Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
 
 [![tests](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml)
-![versión](https://img.shields.io/badge/versión-0.4.0-orange)
+[![PyPI](https://img.shields.io/pypi/v/hallazgo)](https://pypi.org/project/hallazgo/)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![licencia](https://img.shields.io/badge/licencia-Apache--2.0-green)
-![estado](https://img.shields.io/badge/estado-prototipo-yellow)
+![estado](https://img.shields.io/badge/estado-beta-yellow)
 
-[Guía para Kali Linux](docs/GUIA_KALI.md) · [Laboratorio](lab/LAB.md) · [Contribuir](CONTRIBUTING.md) · [English](#english)
+[Guía para Kali Linux](https://github.com/RodBarrera/hallazgo/blob/main/docs/GUIA_KALI.md) · [Laboratorio](https://github.com/RodBarrera/hallazgo/blob/main/lab/LAB.md) · [Contribuir](https://github.com/RodBarrera/hallazgo/blob/main/CONTRIBUTING.md) · [English](#english)
 
 </div>
 
@@ -44,7 +44,7 @@ flowchart LR
 
 ## Características
 
-![Triage de Hallazgo en la terminal, sobre DVWA](docs/img/triage.svg)
+![Triage de Hallazgo en la terminal, sobre DVWA](https://raw.githubusercontent.com/RodBarrera/hallazgo/main/docs/img/triage.png)
 
 - **Triage en la terminal:** una interfaz con la lista de candidatos por prioridad y, al lado, el código en contexto, el alcance y los avisos publicados que podrían coincidir. Confirmas con `c`, descartas con `d`, deshaces con `u` y abres el archivo en tu editor con `e`.
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP, JavaScript/TypeScript, Go y Java, etiquetadas con CWE.
@@ -67,21 +67,27 @@ flowchart LR
 
 ## Instalación
 
-Requiere Python 3.11 o superior y git. En Kali Linux, Debian o Ubuntu:
+Requiere Python 3.11 o superior y git, en Linux o macOS. En Kali Linux, Debian o Ubuntu:
 
 ```bash
 sudo apt install -y pipx git
 pipx ensurepath                 # luego abre una terminal nueva
+pipx install hallazgo           # instala Hallazgo y Semgrep en un entorno aislado
+hallazgo version
+```
+
+Para actualizar: `pipx upgrade hallazgo`. Para usar la versión en desarrollo, desde el código:
+
+```bash
 git clone https://github.com/RodBarrera/hallazgo.git
 cd hallazgo
-pipx install .                  # instala Hallazgo y Semgrep en un entorno aislado
-hallazgo version
+pipx install .
 ```
 
 Opcional, para evitar los límites de las APIs al consultar CVE publicados: exporta `GITHUB_TOKEN`
 (token de solo lectura de repositorios públicos) y `NVD_API_KEY` ([llave gratuita de NVD](https://nvd.nist.gov/developers/request-an-api-key)).
 
-📘 **Paso a paso completo en Kali con VMware:** [docs/GUIA_KALI.md](docs/GUIA_KALI.md)
+📘 **Paso a paso completo en Kali con VMware:** [docs/GUIA_KALI.md](https://github.com/RodBarrera/hallazgo/blob/main/docs/GUIA_KALI.md)
 
 ## Uso rápido
 
@@ -144,7 +150,7 @@ Al escanear la URL de un repositorio con avisos publicados, aparece además el *
 
 ## Laboratorio y métricas
 
-El directorio [`lab/`](lab/LAB.md) prepara un laboratorio con aplicaciones vulnerables a propósito
+El directorio [`lab/`](https://github.com/RodBarrera/hallazgo/blob/main/lab/LAB.md) prepara un laboratorio con aplicaciones vulnerables a propósito
 y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 0.1.0:
 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
@@ -182,7 +188,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Reglas para Go y Java, con análisis entre archivos, alcance (gin, net/http, Spring Security) y validaciones (v0.7)
 - [x] Reglas de IaC: Dockerfile, docker-compose y Kubernetes (v0.8)
 - [x] Interfaz de triage con Textual (v0.9)
-- [ ] Publicación en PyPI
+- [x] Publicación en PyPI con Trusted Publishing (v1.0)
 
 ## Uso responsable
 
@@ -199,12 +205,12 @@ Referencias: [ISO/IEC 29147](https://www.iso.org/standard/72311.html) · [CERT/C
 ## Contribuir
 
 Las contribuciones son bienvenidas, en especial reglas nuevas con sus casos de prueba.
-Lee [CONTRIBUTING.md](CONTRIBUTING.md). Para reportar una vulnerabilidad **en Hallazgo**,
-sigue [SECURITY.md](SECURITY.md).
+Lee [CONTRIBUTING.md](https://github.com/RodBarrera/hallazgo/blob/main/CONTRIBUTING.md). Para reportar una vulnerabilidad **en Hallazgo**,
+sigue [SECURITY.md](https://github.com/RodBarrera/hallazgo/blob/main/SECURITY.md).
 
 ## Licencia
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/RodBarrera/hallazgo/blob/main/LICENSE)
 
 ---
 
@@ -222,7 +228,7 @@ Express, Odoo, plain PHP pages, Go routers and Spring), so the most exposed issu
 allow-lists, anchored regexes, early-exit guards) are set aside and listed with the evidence.
 
 ```bash
-pipx install .
+pipx install hallazgo
 hallazgo init && hallazgo scan https://github.com/org/repo && hallazgo triage
 ```
 

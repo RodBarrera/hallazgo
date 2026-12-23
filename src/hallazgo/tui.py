@@ -22,7 +22,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Input, Label, Static
 
-from . import triage_ops
+from . import __estado__, __version__, triage_ops
 from .config import Config
 from .models import Finding, ScanResult
 from .store import Store
@@ -87,7 +87,7 @@ class TextoScreen(ModalScreen[str | None]):
 class TriageApp(App):
     """Triage de los candidatos del último escaneo."""
 
-    TITLE = "Hallazgo · triage"
+    TITLE = f"Hallazgo {__version__} ({__estado__}) · triage"
     CSS = """
     #barra { height: 1; padding: 0 1; background: $boost; }
     #cuerpo { height: 1fr; }

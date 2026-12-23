@@ -1,7 +1,11 @@
 # Cambios
 
-## Próxima versión
+## 1.0.1 — 2026-12-23
 
+- El estado **beta** se muestra junto a la versión: en `hallazgo version` («Hallazgo 1.0.1 (beta)»), en el
+  título del triage, en el pie de los reportes y en el README (además del clasificador
+  «Development Status :: 4 - Beta» de PyPI). Se cambia en un solo lugar: `__estado__` en
+  `src/hallazgo/__init__.py`.
 - Documentación: la guía de Kali (`docs/GUIA_KALI.md`) quedó pensada para quienes usan Hallazgo: instala desde PyPI,
   descarga las apps de prueba y el laboratorio con `git clone`, y ya no incluye los pasos para publicar el
   proyecto, que solo sirven a quien lo mantiene (están en `docs/PUBLICAR.md` y `CONTRIBUTING.md`).

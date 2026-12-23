@@ -4,6 +4,8 @@
 
 **Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
 
+*Versión beta: lo que encuentra son candidatos que siempre debe revisar una persona antes de reportar.*
+
 [![tests](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/hallazgo)](https://pypi.org/project/hallazgo/)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -233,7 +235,8 @@ hallazgo init && hallazgo scan https://github.com/org/repo && hallazgo triage
 ```
 
 It is defensive by design: it only reads code on your machine, never sends traffic to deployed systems,
-and never generates exploits. The CLI is currently in Spanish; English contributions are welcome.
+and never generates exploits. It is currently in **beta**: every finding is a candidate that a human must
+review before reporting. The CLI is in Spanish; English contributions are welcome.
 
 ---
 

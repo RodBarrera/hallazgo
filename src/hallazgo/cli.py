@@ -15,7 +15,7 @@ from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
 from rich.table import Table
 
-from . import __version__, contact, cvss_wizard, triage
+from . import __estado__, __version__, contact, cvss_wizard, triage
 from . import known as known_mod
 from . import reach as reach_mod
 from . import validation as validation_mod
@@ -86,7 +86,7 @@ def _store():
 @app.command()
 def version():
     """Muestra la versión."""
-    console.print(f"Hallazgo {__version__}")
+    console.print(f"Hallazgo {__version__} ({__estado__})")
 
 
 @app.command()

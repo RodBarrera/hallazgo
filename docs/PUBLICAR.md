@@ -90,7 +90,7 @@ git push
    pipx uninstall hallazgo
    pipx install hallazgo --index-url https://test.pypi.org/simple/ \
         --pip-args "--extra-index-url https://pypi.org/simple/"
-   hallazgo version                  # Hallazgo 1.0.0
+   hallazgo version                  # Hallazgo X.Y.Z (beta)
    ```
 
 5. Vuelve a tu instalación desde el código:

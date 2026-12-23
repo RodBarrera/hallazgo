@@ -21,9 +21,10 @@ def marks(path: Path, word: str) -> set[int]:
 @pytest.fixture(scope="module")
 def detected() -> dict[str, set[int]]:
     """Ejecuta el detector real de Hallazgo (el mismo que usa `hallazgo scan`)."""
+    from hallazgo.detectors.interfile import InterfileDetector
     from hallazgo.detectors.semgrep_detector import SemgrepDetector
     try:
-        findings = SemgrepDetector().scan(FIXTURES)
+        findings = SemgrepDetector().scan(FIXTURES) + InterfileDetector().scan(FIXTURES)
     except RuntimeError as e:
         pytest.skip(str(e))
     res: dict[str, set[int]] = {}

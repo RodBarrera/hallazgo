@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.3.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.4.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -190,7 +190,7 @@ cd ~/hallazgo-trabajo
 hallazgo scan ~/Documents/hallazgo/tests/fixtures
 ```
 
-✅ Deberías ver un resumen con **22 candidatos** y una tabla como esta:
+✅ Deberías ver un resumen con **28 candidatos** (22 dentro de un mismo archivo y 6 entre archivos) y una tabla como esta:
 
 ```
 ┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
@@ -207,6 +207,12 @@ GitHub ni NVD, y todos los candidatos aparecerán en el cuadro **"Sin antecedent
 Es lo esperado: el cruce con vulnerabilidades publicadas se explica en el paso 10.
 
 Sin internet, agrega `--no-osv --no-cruzar` para no hacer consultas en línea.
+
+Los candidatos marcados como *"Detectado por el análisis entre archivos"* son flujos en los que la
+entrada se lee en un archivo y llega a una operación peligrosa en otro, ya sea por un `include` de PHP
+o a través de una función definida en otro archivo. En el triage verás dónde se lee la entrada y por
+qué función pasa. Este análisis hace el escaneo más lento; si necesitas un resultado rápido, agrega
+`--sin-entre-archivos`.
 
 Para ver de nuevo el último resultado: `hallazgo hallazgos`
 
@@ -328,8 +334,8 @@ bash ~/Documents/hallazgo/lab/medir.sh
 
 ```
 Objetivo             Candidatos  Conf.alta   Deps c/CVE     Seg.
-dvwa                         22         10            0        3
-fixtures-hallazgo            22         10          ...        2
+dvwa                         34         11            0       30
+fixtures-hallazgo            28         13          ...       12
 juice-shop                   24          2          ...        6
 nodegoat                      4          3          ...        2
 pygoat                       29          3          ...        2
@@ -485,7 +491,9 @@ hallazgo scan ~/hallazgo-lab/reales/odoo/addons/website_sale
 4. Documenta y reporta siguiendo el paso 7.
 
 **Consejo:** proyectos grandes como Moodle tardan más y usan más memoria. Si Semgrep se cae,
-sube la RAM de la VM o agrega carpetas a `excluir` en `hallazgo.toml`.
+sube la RAM de la VM o agrega carpetas a `excluir` en `hallazgo.toml`. El análisis entre archivos es
+lo que más tiempo toma (en GLPI, unos 4 minutos): para una primera pasada rápida usa
+`--sin-entre-archivos` y luego repite el escaneo completo sobre los módulos que te interesen.
 
 ---
 
@@ -634,7 +642,7 @@ pipx uninstall hallazgo
 ```bash
 hallazgo init                                   # crear espacio de trabajo
 hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
-hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar]
+hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos]
 hallazgo hallazgos                              # ver el último escaneo
 hallazgo triage [--todos]                       # confirmar o descartar candidatos
 hallazgo cvss <ID>                              # severidad CVSS 4.0

@@ -66,7 +66,7 @@ Escanear los cinco objetivos tarda unos 17 segundos.
 Limitaciones observadas en DVWA, que son el primer trabajo de mejora:
 
 1. **Validaciones por condición.** El análisis de flujo no entiende que `is_numeric($x)` dentro de un `if` hace seguro a `$x`.
-2. **Flujo entre archivos.** En DVWA la entrada se lee en `source/low.php` y se imprime o incluye en `index.php`. Semgrep Community analiza un archivo a la vez, así que no detecta la mayoría de los XSS ni la inclusión de archivos. Es la limitación más importante para la fase 3 (alcanzabilidad).
+2. **Flujo entre archivos** (resuelto en la v0.4). En DVWA la entrada se lee en `source/low.php` y se imprime o incluye en `index.php`. Desde la v0.4, el análisis entre archivos detecta la inclusión de archivos de `fi` y el XSS de `xss_r`, `brute`, `sqli` y `csp`.
 
 ## 5. Reproducir una falla en el laboratorio (opcional)
 

@@ -19,6 +19,7 @@ from . import known as known_mod
 from .config import ACCEPTANCE_TEXT, DEFAULT_CONFIG, load_config
 from .detectors.osv_detector import OSVDetector
 from .detectors.secrets_detector import SecretsDetector
+from .detectors.interfile import InterfileDetector
 from .detectors.semgrep_detector import SemgrepDetector
 from .exporters import cve_json, cvd_report, sarif
 from .models import Case, CaseStatus, Finding, ScanResult
@@ -105,6 +106,8 @@ def scan(
     no_cruzar: bool = typer.Option(False, "--no-cruzar", help="No cruzar con vulnerabilidades ya publicadas del proyecto"),
     refrescar: bool = typer.Option(False, "--refrescar", help="Ignorar la caché de vulnerabilidades conocidas"),
     sin_historial: bool = typer.Option(False, "--sin-historial", help="No descargar el historial de git para el cruce"),
+    sin_entre_archivos: bool = typer.Option(False, "--sin-entre-archivos",
+                                            help="Omitir el análisis entre archivos (más rápido)"),
     as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
 ):
     """Analiza un proyecto, lo cruza con sus vulnerabilidades ya publicadas y guarda los candidatos."""
@@ -113,6 +116,8 @@ def scan(
     detectors = []
     if cfg.semgrep:
         detectors.append(SemgrepDetector(cfg.semgrep_extra))
+        if cfg.entre_archivos and not sin_entre_archivos:
+            detectors.append(InterfileDetector())
     if cfg.secretos:
         detectors.append(SecretsDetector())
     if cfg.osv and not no_osv:

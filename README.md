@@ -5,7 +5,7 @@
 **Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada.**
 
 [![tests](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml/badge.svg)](https://github.com/RodBarrera/hallazgo/actions/workflows/tests.yml)
-![versión](https://img.shields.io/badge/versión-0.3.0-orange)
+![versión](https://img.shields.io/badge/versión-0.4.0-orange)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![licencia](https://img.shields.io/badge/licencia-Apache--2.0-green)
 ![estado](https://img.shields.io/badge/estado-prototipo-yellow)
@@ -27,7 +27,7 @@ Hallazgo cubre el camino completo:
 
 ```mermaid
 flowchart LR
-    A[Código local<br/>o URL de git] --> B[Detectores<br/>Semgrep · OSV · secretos]
+    A[Código local<br/>o URL de git] --> B[Detectores<br/>Semgrep · entre archivos<br/>OSV · secretos]
     B --> C[Triage automático<br/>exclusiones · deduplicación · confianza]
     K[Avisos publicados del proyecto<br/>GitHub · OSV · NVD] --> C2
     C --> C2[Cruce con CVE conocidos<br/>ya conocidos · sin antecedentes]
@@ -45,6 +45,7 @@ flowchart LR
 ## Características
 
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP y JavaScript/TypeScript, etiquetadas con CWE.
+- **Análisis entre archivos:** sigue la entrada del usuario a través de `include`/`require` en PHP y hasta funciones peligrosas definidas en otro archivo (PHP, Python y JavaScript), incluso cadenas de dos funciones. Cada hallazgo indica dónde se lee la entrada y por qué función pasa.
 - **Dependencias (SCA):** consulta [OSV.dev](https://osv.dev) para lockfiles de PyPI, npm y Packagist.
 - **Secretos expuestos:** llaves de AWS, tokens de GitHub y Slack, y llaves privadas. El valor siempre se muestra enmascarado.
 - **Cruce con CVE ya publicados del proyecto:** consulta GitHub Security Advisories, OSV.dev y NVD, encuentra en el historial de git el commit que corrigió cada aviso, revisa qué archivos cambió y separa los resultados en dos cuadros, *posiblemente ya conocidos* y *sin antecedentes*, para que no reportes algo que ya existe.
@@ -124,7 +125,7 @@ Al escanear la URL de un repositorio con avisos publicados, aparece además el *
 | Comando | Qué hace |
 | --- | --- |
 | `init` | Crea `hallazgo.toml` y la carpeta `.hallazgo/` en tu espacio de trabajo |
-| `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--json` |
+| `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--sin-entre-archivos`, `--json` |
 | `conocidas <URL\|carpeta>` | Resumen y lista de los CVE y avisos ya publicados del proyecto. Opciones: `--desde`, `--cwe`, `--todos`, `--archivos`, `--out avisos.md` |
 | `hallazgos` | Muestra los candidatos del último escaneo |
 | `triage` | Revisión interactiva de candidatos; `--todos` incluye los de confianza baja |
@@ -142,16 +143,17 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
 | --- | --- | --- | --- |
-| Apps de prueba del proyecto | Python, PHP, JS | 22 | 100 % de las fallas plantadas detectadas, 0 falsos positivos en código seguro |
-| [GLPI](https://github.com/glpi-project/glpi) (v0.3) | PHP | 79 | 1 de confianza media; los otros 78 son XSS indirectos de confianza baja. El de confianza media resultó falso positivo: GLPI valida con `class_exists` y `method_exists` |
-| [DVWA](https://github.com/digininja/DVWA) | PHP | 22 | 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
+| Apps de prueba del proyecto | Python, PHP, JS | 28 | 100 % de las fallas plantadas detectadas (22 en un archivo y 6 entre archivos), 0 falsos positivos en código seguro |
+| [GLPI](https://github.com/glpi-project/glpi) (v0.4) | PHP | 150 | 79 por archivo (1 de confianza media, falso positivo: GLPI valida con `class_exists` y `method_exists`) y 71 entre archivos (14 de confianza media o alta, para revisar). Escaneo de unos 5 minutos |
+| [DVWA](https://github.com/digininja/DVWA) (v0.4) | PHP | 34 | 22 por archivo y 12 entre archivos. Ahora detecta la inclusión de archivos de `fi` y el XSS de `xss_r`, `brute`, `sqli` y `csp`. Siguen 2 falsos positivos en `impossible.php` (validación con `is_numeric`) |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
 | [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
 | [PyGoat](https://github.com/adeyosemanputra/pygoat) | Python | 29 | La mayoría son `debug=True`, que se marcan como informativos |
 
 **Limitaciones conocidas:**
 
-- El análisis mira un archivo a la vez, así que no sigue un dato que pasa de un archivo a otro. Por eso no detecta la mayoría de los XSS ni la inclusión de archivos de DVWA.
+- El análisis entre archivos (v0.4) busca las funciones por nombre: descarta las que tienen el mismo nombre en varias clases, así que no sigue llamadas a métodos polimórficos. En Python y JavaScript no sigue variables globales compartidas entre módulos.
+- El análisis entre archivos hace el escaneo varias veces más lento en proyectos grandes; se desactiva con `--sin-entre-archivos`.
 - No entiende las validaciones dentro de condiciones, como `if (is_numeric($x))`.
 
 ## Hoja de ruta
@@ -161,7 +163,8 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Seguimiento de divulgación y asistente CVSS 4.0 (adelantados de la fase 2)
 - [x] Cruce con CVE ya publicados del proyecto (GitHub, OSV, NVD) y aviso de versión desactualizada
 - [x] Commits de corrección desde el historial de git y la base global de GitHub; XSS directo e indirecto (v0.3)
-- [ ] Análisis entre archivos y alcanzabilidad desde entradas públicas
+- [x] Análisis entre archivos: `include` de PHP y funciones peligrosas en otro archivo (v0.4)
+- [ ] Alcanzabilidad desde entradas públicas (rutas HTTP, controladores)
 - [ ] Reconocer validaciones (`is_numeric`, `filter_var`, `isinstance`) para bajar los falsos positivos
 - [ ] Reglas para Go y Java
 - [ ] Reglas de IaC: Dockerfile, Kubernetes

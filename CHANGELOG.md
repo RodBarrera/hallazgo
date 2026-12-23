@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.4.0 — 2026-12-23
+
+- Nuevo: **análisis entre archivos** (`detectors/interfile.py`), activado por defecto.
+  - *Archivos incluidos (PHP):* arma una versión virtual de cada archivo con sus `include`/`require`
+    reemplazados por el contenido incluido (también rutas con variables, como `"source/{$nivel}.php"`,
+    probando cada opción), la analiza y traduce cada resultado al archivo y la línea originales,
+    indicando dónde se lee la entrada.
+  - *Funciones peligrosas en otro archivo (PHP, Python, JavaScript):* detecta las funciones cuyo
+    parámetro llega a una operación peligrosa y busca en todo el proyecto las llamadas a esas funciones
+    con datos del usuario. Sigue cadenas de hasta dos funciones. Solo usa funciones con nombre único en
+    el proyecto, para no confundir métodos homónimos de distintas clases.
+- Medido en DVWA: de 22 a 34 candidatos. Ahora detecta la inclusión de archivos de `fi` y el XSS de
+  `xss_r`, `brute`, `sqli` y `csp`; ninguno en los archivos `impossible.php`.
+- Opción `entre_archivos` en `hallazgo.toml` y `--sin-entre-archivos` en `scan`. Hace el escaneo más
+  lento (DVWA: de 2 s a 29 s; GLPI: unos 4 minutos más).
+- Nuevas apps de prueba en `tests/fixtures/entre_archivos/` (PHP, Python y Node.js) con fallas entre
+  archivos y sus casos seguros.
+
 ## 0.3.0 — 2026-12-18
 
 - Nuevo: el cruce con vulnerabilidades conocidas busca en el **historial de git** los commits cuyo mensaje

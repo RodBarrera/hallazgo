@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.5.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.6.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -220,6 +220,11 @@ entrada que llegue a ese código). Dentro de cada severidad, lo público aparece
 más grave. En el triage verás la entrada exacta, el camino de funciones y la verificación de sesión
 encontrada. Es una pista: confírmala en tu despliegue local antes de reportar. Para omitirla, agrega
 `--sin-alcance`.
+
+Si el panel muestra **"Validados en el código"**, Hallazgo descartó flujos en los que el código valida
+la entrada antes de usarla (por ejemplo, `if (!is_numeric($id)) exit;`). Para verlos, con la
+validación encontrada y su línea: `hallazgo hallazgos --validados`. Si alguna no te convence, repite
+el escaneo con `--sin-validaciones` y revísala en el triage.
 
 Para ver de nuevo el último resultado: `hallazgo hallazgos`
 
@@ -649,7 +654,7 @@ pipx uninstall hallazgo
 ```bash
 hallazgo init                                   # crear espacio de trabajo
 hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
-hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos] [--sin-alcance]
+hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos] [--sin-alcance] [--sin-validaciones]
 hallazgo hallazgos                              # ver el último escaneo
 hallazgo triage [--todos]                       # confirmar o descartar candidatos
 hallazgo cvss <ID>                              # severidad CVSS 4.0

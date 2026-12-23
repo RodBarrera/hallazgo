@@ -28,7 +28,7 @@ def run(findings: list[Finding], exclude: list[str]) -> tuple[list[Finding], int
     """Devuelve (hallazgos_filtrados, cantidad_descartada)."""
     kept: dict[str, Finding] = {}
     discarded = 0
-    for f in findings:
+    for f in sorted(findings, key=lambda x: (x.location.path, x.location.start_line)):
         if f.location.path and _excluded(f.location.path, exclude):
             discarded += 1
             continue
@@ -37,6 +37,11 @@ def run(findings: list[Finding], exclude: list[str]) -> tuple[list[Finding], int
             f.confidence = _lower(f.confidence)
             f.triage_notes.append("El archivo parece de pruebas o ejemplo: confianza reducida.")
         fp = f.compute_fingerprint()
+        occurrence = 1
+        # El mismo código repetido en otra línea del archivo es otro hallazgo, no un duplicado
+        while fp in kept and f.location.start_line and kept[fp].location.start_line != f.location.start_line:
+            occurrence += 1
+            fp = f.compute_fingerprint(occurrence)
         if fp in kept:
             discarded += 1
             continue

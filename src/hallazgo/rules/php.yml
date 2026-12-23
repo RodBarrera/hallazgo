@@ -23,6 +23,10 @@ rules:
           - pattern: mysqli_real_escape_string(...)
           - pattern: $DB->real_escape_string(...)
           - pattern: $DB->quote(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - pattern-either:
           - pattern: mysqli_query($C, $Q, ...)
@@ -54,6 +58,11 @@ rules:
       - pattern-either:
           - pattern: escapeshellarg(...)
           - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - pattern-either:
           - pattern: system(...)
@@ -80,6 +89,15 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - pattern-either:
           - pattern: eval(...)
@@ -103,7 +121,14 @@ rules:
           - pattern: $_REQUEST
           - pattern: $_COOKIE
     pattern-sanitizers:
-      - pattern: basename(...)
+      - pattern-either:
+          - pattern: basename(...)
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - pattern-either:
           - pattern: include $X;
@@ -131,6 +156,15 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - patterns:
           - pattern: unserialize(...)
@@ -155,6 +189,15 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
     pattern-sinks:
       - pattern-either:
           - pattern: echo ...;
@@ -187,6 +230,11 @@ rules:
           - pattern: esc_attr(...)
           - pattern: intval(...)
           - pattern: strip_tags(...)
+          - pattern: floatval(...)
+          - pattern: boolval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
           # La salida de un comando no es HTML del atacante: ese riesgo lo cubre php-command-injection
           - pattern: shell_exec(...)
           - pattern: exec(...)

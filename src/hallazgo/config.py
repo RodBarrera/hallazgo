@@ -30,6 +30,9 @@ secretos = true
 entre_archivos = true
 # Alcanzabilidad: desde qué ruta HTTP o archivo público se llega a cada hallazgo, y si exige iniciar sesión.
 alcance = true
+# Validaciones: descartar flujos donde el código valida la entrada antes de usarla (is_numeric, listas
+# permitidas, expresiones regulares ancladas…). Los descartados se ven con: hallazgo hallazgos --validados
+validaciones = true
 # Cruzar los hallazgos con vulnerabilidades ya publicadas del proyecto (GitHub, OSV, NVD).
 # Opcional: exporta GITHUB_TOKEN y NVD_API_KEY para evitar los límites de las APIs.
 cruzar_conocidas = true
@@ -64,6 +67,7 @@ class Config:
     secretos: bool = True
     entre_archivos: bool = True
     alcance: bool = True
+    validaciones: bool = True
     cruzar_conocidas: bool = True
     historial_git: bool = True
     semgrep_extra: list[str] = field(default_factory=list)
@@ -110,6 +114,7 @@ def load_config(root: Path | None = None) -> Config:
         secretos=bool(d.get("secretos", True)),
         entre_archivos=bool(d.get("entre_archivos", True)),
         alcance=bool(d.get("alcance", True)),
+        validaciones=bool(d.get("validaciones", True)),
         cruzar_conocidas=bool(d.get("cruzar_conocidas", True)),
         historial_git=bool(d.get("historial_git", True)),
         semgrep_extra=list(d.get("semgrep_extra", [])),

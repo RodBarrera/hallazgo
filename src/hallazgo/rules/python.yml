@@ -23,6 +23,13 @@ rules:
           - pattern: $REQ.POST[...]
           - pattern: sys.argv
           - pattern: input(...)
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -54,6 +61,13 @@ rules:
           - pattern: $REQ.POST.get(...)
           - pattern: $REQ.GET[...]
           - pattern: $REQ.POST[...]
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - pattern-either:
           - pattern: os.system(...)
@@ -81,6 +95,13 @@ rules:
           - pattern: $REQ.POST.get(...)
           - pattern: $REQ.GET[...]
           - pattern: $REQ.POST[...]
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - pattern-either:
           - pattern: eval(...)
@@ -101,6 +122,13 @@ rules:
           - pattern: flask.request.$ANY
           - pattern: flask.request.$ANY.get(...)
           - pattern: flask.request.$ANY[...]
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -131,6 +159,10 @@ rules:
           - pattern: werkzeug.utils.secure_filename(...)
           - pattern: werkzeug.utils.safe_join(...)
           - pattern: os.path.basename(...)
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - pattern-either:
           - pattern: open(...)
@@ -176,6 +208,13 @@ rules:
           - pattern: flask.request.$ANY[...]
           - pattern: $REQ.GET.get(...)
           - pattern: $REQ.GET[...]
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
     pattern-sinks:
       - patterns:
           - pattern-either:

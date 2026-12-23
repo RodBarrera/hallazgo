@@ -16,6 +16,14 @@ rules:
           - pattern: $REQ.params
           - pattern: $REQ.headers
           - pattern: $REQ.cookies
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern-either:
           - pattern: $CP.exec(...)
@@ -41,6 +49,14 @@ rules:
           - pattern: $REQ.params
           - pattern: $REQ.headers
           - pattern: $REQ.cookies
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern-either:
           - pattern: eval(...)
@@ -65,6 +81,14 @@ rules:
           - pattern: $REQ.query
           - pattern: $REQ.body
           - pattern: $REQ.params
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -89,6 +113,14 @@ rules:
           - pattern: $REQ.query
           - pattern: $REQ.body
           - pattern: $REQ.params
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern: |
           {$where: $X}
@@ -109,7 +141,13 @@ rules:
           - pattern: $REQ.body
           - pattern: $REQ.params
     pattern-sanitizers:
-      - pattern: path.basename(...)
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern-either:
           - pattern: $FS.readFile(...)
@@ -135,6 +173,14 @@ rules:
           - pattern: $REQ.query
           - pattern: $REQ.body
           - pattern: $REQ.params
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern: $RES.redirect(...)
 
@@ -159,6 +205,9 @@ rules:
           - pattern: $X.escape(...)
           - pattern: parseInt(...)
           - pattern: Number(...)
+          - pattern: parseFloat(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern-either:
           - pattern: $RES.send(...)
@@ -181,6 +230,14 @@ rules:
           - pattern: $REQ.body
           - pattern: $REQ.cookies
           - pattern: $REQ.params
+    pattern-sanitizers:
+      # Conversión a número: el resultado ya no puede llevar código ni comandos
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Math.floor(...)
+          - pattern: Math.round(...)
     pattern-sinks:
       - pattern-either:
           - pattern: $S.unserialize(...)

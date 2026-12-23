@@ -107,10 +107,15 @@ class Finding(BaseModel):
     triage_notes: list[str] = Field(default_factory=list)
     known_matches: list[KnownMatch] = Field(default_factory=list)  # coincidencias con avisos publicados
     reach: Reach | None = None                                     # alcanzabilidad desde entradas públicas
+    validacion: str | None = None                                  # validación reconocida que hace seguro el flujo
 
-    def compute_fingerprint(self) -> str:
+    def compute_fingerprint(self, occurrence: int = 1) -> str:
+        """Huella estable aunque cambien los números de línea. Si el mismo código aparece varias veces en el
+        archivo, `occurrence` (2, 3…) distingue cada aparición."""
         snippet = " ".join(self.location.snippet.split())
         raw = f"{self.rule_id}|{self.location.path}|{snippet}"
+        if occurrence > 1:
+            raw += f"|#{occurrence}"
         if self.package:
             raw += f"|{self.package.ecosystem}|{self.package.name}|{self.package.version}"
         self.fingerprint = hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -182,3 +187,4 @@ class ScanResult(BaseModel):
     known_note: str | None = None              # aviso informativo sobre el cruce
     known_notes: list[str] = Field(default_factory=list)
     latest_commit: str | None = None           # HEAD remoto, para advertir versiones antiguas
+    validated: list[Finding] = Field(default_factory=list)  # descartados por validación reconocida

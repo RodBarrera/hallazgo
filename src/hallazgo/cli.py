@@ -17,6 +17,7 @@ from rich.table import Table
 from . import __version__, contact, cvss_wizard, triage
 from . import known as known_mod
 from . import reach as reach_mod
+from . import validation as validation_mod
 from .config import ACCEPTANCE_TEXT, DEFAULT_CONFIG, load_config
 from .detectors.osv_detector import OSVDetector
 from .detectors.secrets_detector import SecretsDetector
@@ -114,6 +115,8 @@ def scan(
     sin_entre_archivos: bool = typer.Option(False, "--sin-entre-archivos",
                                             help="Omitir el análisis entre archivos (más rápido)"),
     sin_alcance: bool = typer.Option(False, "--sin-alcance", help="No calcular el alcance desde entradas públicas"),
+    sin_validaciones: bool = typer.Option(False, "--sin-validaciones",
+                                          help="No descartar flujos con una validación reconocida (is_numeric, listas permitidas…)"),
     as_json: bool = typer.Option(False, "--json", help="Salida JSON"),
 ):
     """Analiza un proyecto, lo cruza con sus vulnerabilidades ya publicadas y guarda los candidatos."""
@@ -138,6 +141,12 @@ def scan(
                 except Exception as e:  # un detector caído no debe botar el escaneo
                     errors.append(f"{d.name}: {e}")
         findings, discarded = triage.run(raw, cfg.excluir)
+        validated: list = []
+        if cfg.validaciones and not sin_validaciones:
+            try:
+                findings, validated = validation_mod.apply(findings, path)
+            except Exception as e:
+                errors.append(f"validaciones: {type(e).__name__}: {str(e)[:160]}")
         reach_stats: dict[str, int] = {}
         if cfg.alcance and not sin_alcance:
             with console.status("Buscando entradas públicas y calculando el alcance de cada hallazgo…"):
@@ -151,7 +160,7 @@ def scan(
                                          triage.CONF_ORDER[f.confidence]))
         result = ScanResult(project=info, started=started, finished=datetime.now(),
                             detectors=[d.name for d in detectors], findings=findings,
-                            discarded=discarded, errors=errors)
+                            discarded=discarded, errors=errors, validated=validated)
         if cfg.cruzar_conocidas and not no_cruzar:
             _cross_known(result, path, cfg, refrescar, sin_historial)
         result.finished = datetime.now()
@@ -229,7 +238,9 @@ def _print_findings(result: ScanResult) -> None:
     unmatched = [(i, f) for i, f in enumerate(new, 1) if not f.known_matches]
     head = (f"Proyecto: [bold]{result.project.name}[/bold]  commit: {(result.project.commit or '—')[:12]}\n"
             f"Candidatos: [bold]{len(new)}[/bold]   Dependencias con CVE conocido: {len(known)}   "
-            f"Descartados por triage: {result.discarded}")
+            f"Descartados por triage: {result.discarded}"
+            + (f"\nValidados en el código: {len(result.validated)} [dim](descartados; ver con hallazgo hallazgos --validados)[/dim]"
+               if result.validated else ""))
     if result.known_checked:
         head += (f"\nAvisos publicados del proyecto: {result.known_advisories}   "
                  f"Posiblemente ya conocidos: [yellow]{len(matched)}[/yellow]   "
@@ -280,14 +291,36 @@ def _print_findings(result: ScanResult) -> None:
 
 
 @app.command("hallazgos")
-def list_findings():
+def list_findings(
+    validados: bool = typer.Option(False, "--validados",
+                                   help="Mostrar los flujos descartados porque el código valida la entrada"),
+):
     """Muestra los candidatos del último escaneo."""
     _, store = _store()
     last = store.last_scan()
     if not last:
         console.print("No hay escaneos todavía. Usa [bold]hallazgo scan[/bold].")
         raise typer.Exit(1)
+    if validados:
+        _print_validated(last)
+        return
     _print_findings(last)
+
+
+def _print_validated(result: ScanResult) -> None:
+    if not result.validated:
+        console.print("Ningún flujo se descartó por validación en el último escaneo.")
+        return
+    console.print(f"[bold]{len(result.validated)} flujos descartados porque el código valida la entrada[/bold] "
+                  "[dim]— revisa que la validación de verdad cubra el caso; si no, repite con --sin-validaciones[/dim]")
+    t = Table(show_lines=True)
+    t.add_column("#", no_wrap=True)
+    t.add_column("Regla", overflow="fold")
+    t.add_column("Ubicación", overflow="fold")
+    t.add_column("Validación reconocida", overflow="fold")
+    for i, f in enumerate(result.validated, 1):
+        t.add_row(str(i), f.rule_id, f"{f.location.path}:{f.location.start_line}", f.validacion or "")
+    console.print(t)
 
 
 def _reach_text(r) -> str:

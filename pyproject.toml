@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hallazgo"
-version = "0.5.0"
+version = "0.6.0"
 description = "Detecta vulnerabilidades en código open source y documenta cada hallazgo para una divulgación coordinada (CVD)."
 readme = "README.md"
 license = "Apache-2.0"

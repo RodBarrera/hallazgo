@@ -1,5 +1,34 @@
 # Cambios
 
+## 0.6.0 — 2026-12-23
+
+- Nuevo: **reconoce validaciones** de la entrada (`validation.py`), activado por defecto. Un flujo se
+  descarta cuando todos los datos que llegan a la operación peligrosa quedaron validados antes:
+  - dentro de un `if` cuya condición los valida (sin `||`), en el `else` de una condición negada, o
+    después de una **guardia** que corta la ejecución (`exit`, `die`, `return`, `throw`, `abort(400)`);
+  - o calculados solo a partir de datos validados (como la IP armada con cuatro octetos de
+    `dvwa/exec/impossible.php`).
+  - La validación se anula si la variable se vuelve a asignar antes del uso, si la guardia está
+    comentada, si solo termina en algunos casos, o si está en otra función.
+  - Validaciones reconocidas. PHP: `is_numeric`, `is_int`, `ctype_digit`, `ctype_alnum`,
+    `class_exists`, `method_exists`, `in_array` y `array_key_exists` (con una lista que no venga de la
+    petición), `filter_var` de enteros, decimales, booleanos o IP, y `preg_match` con una expresión
+    anclada sin comodines. Python: `isdigit()`, `isalnum()`, `isinstance(x, int)`, `x in PERMITIDOS`,
+    `re.fullmatch`. JavaScript: `Number.isInteger`, `/^…$/.test(x)`, `PERMITIDOS.includes(x)`,
+    `validator.isInt` y similares. No cuentan `FILTER_VALIDATE_EMAIL` ni `FILTER_VALIDATE_URL`, porque
+    dejan pasar comillas o `javascript:`.
+- Los descartados no desaparecen: `hallazgo hallazgos --validados` los lista con la validación
+  encontrada y su línea. Opción `validaciones` en `hallazgo.toml` y `--sin-validaciones` en `scan`.
+- Las reglas reconocen las conversiones a número como sanitizadores: `(int)`, `intval`, `floatval`
+  en PHP; `int()` y `float()` en Python; `parseInt`, `Number` y `parseFloat` en JavaScript.
+- Corregido: si el mismo código aparecía en dos líneas de un archivo, el triage dejaba solo una (la
+  huella no distinguía la línea). Ahora cada aparición es un candidato distinto y las huellas
+  anteriores no cambian.
+- Medido: DVWA, de 34 a 32 candidatos (se van los 2 falsos positivos de `exec/impossible.php`); GLPI,
+  de 150 a 139 (el `class_exists` de `ajax/cable.php` y varias conversiones `(int)`).
+- Nuevas apps de prueba en `tests/fixtures_validaciones/` (PHP, Python y JavaScript): 15 casos
+  seguros y 27 vulnerables, varios de ellos trampas que parecen validados y no lo están.
+
 ## 0.5.0 — 2026-12-23
 
 - Nuevo: **alcanzabilidad desde entradas públicas** (`reach.py`), activada por defecto. Cada candidato

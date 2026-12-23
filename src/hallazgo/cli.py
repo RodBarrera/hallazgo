@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
@@ -18,13 +19,14 @@ from . import __version__, contact, cvss_wizard, triage
 from . import known as known_mod
 from . import reach as reach_mod
 from . import validation as validation_mod
+from . import triage_ops
 from .config import ACCEPTANCE_TEXT, DEFAULT_CONFIG, load_config
 from .detectors.osv_detector import OSVDetector
 from .detectors.secrets_detector import SecretsDetector
 from .detectors.interfile import InterfileDetector
 from .detectors.semgrep_detector import SemgrepDetector
 from .exporters import cve_json, cvd_report, sarif
-from .models import Case, CaseStatus, Finding, ScanResult
+from .models import CaseStatus, Finding, ScanResult
 from .source import checkout
 from .store import Store
 
@@ -347,13 +349,27 @@ def _reach_text(r) -> str:
 @app.command("triage")
 def triage_cmd(
     todos: bool = typer.Option(False, "--todos", help="Incluir confianza baja"),
+    clasico: bool = typer.Option(False, "--clasico", help="Preguntas una a una en vez de la interfaz de terminal"),
 ):
-    """Revisa uno a uno los candidatos: confirmar, descartar o saltar."""
+    """Revisa los candidatos: confirmar, descartar o saltar (interfaz de terminal; --clasico para preguntas)."""
     cfg, store = _store()
     last = store.last_scan()
     if not last:
         console.print("No hay escaneos todavía.")
         raise typer.Exit(1)
+    if not clasico:
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            console.print("[dim]La terminal no es interactiva: uso el triage clásico.[/dim]")
+        else:
+            try:
+                from . import tui
+            except ImportError:
+                console.print("[yellow]Falta Textual (pipx install --force . lo instala). Uso el triage clásico.[/yellow]")
+            else:
+                tui.run(store, cfg, last, todos)
+                console.print("Siguiente paso: [bold]hallazgo status[/bold] para ver los casos, y "
+                              "[bold]hallazgo cvss <ID>[/bold] / [bold]hallazgo report <ID>[/bold].")
+                return
     discarded = store.discarded()
     pending = [f for f in last.findings if not f.known_vulnerability
                and (todos or f.confidence.value != "baja")
@@ -362,8 +378,7 @@ def triage_cmd(
         console.print("No hay candidatos pendientes. Prueba con [bold]--todos[/bold].")
         return
     # Primero los que no coinciden con ningún aviso publicado: son los candidatos a falla nueva
-    pending.sort(key=lambda f: (f.categoria == "iac", bool(f.known_matches), any(m.level == "probable" for m in f.known_matches),
-                                REACH_ORDER.get(f.reach.estado if f.reach else "", 4)))
+    pending.sort(key=triage_ops.sort_key)
     console.print(f"{len(pending)} candidatos. Responde [bold]c[/bold]=confirmar, [bold]d[/bold]=descartar, "
                   "[bold]s[/bold]=saltar, [bold]q[/bold]=salir.\n")
     for i, f in enumerate(pending, 1):
@@ -392,13 +407,9 @@ def triage_cmd(
             break
         if ans == "d":
             motivo = Prompt.ask("Motivo (opcional)", default="")
-            store.discard(f.fingerprint, f"{f.rule_id} {f.location.path}:{f.location.start_line} {motivo}")
+            triage_ops.discard(store, f, motivo)
         if ans == "c":
-            case = Case(id=store.next_case_id(), finding=f, project=last.project,
-                        disclosure_days=cfg.plazo_divulgacion,
-                        credits=[cfg.credito] if cfg.credito else [])
-            case.log("Hallazgo confirmado por el investigador")
-            store.save_case(case)
+            case = triage_ops.confirm(store, cfg, last, f)
             console.print(f"[green]Caso creado:[/green] {case.id}\n")
     console.print("Siguiente paso: [bold]hallazgo cvss <ID>[/bold], [bold]hallazgo editar <ID>[/bold] y "
                   "[bold]hallazgo report <ID>[/bold].")

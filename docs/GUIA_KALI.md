@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.8.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.9.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -246,18 +246,31 @@ Este paso recorre todo el proceso con una de las fallas plantadas. Es lo mismo q
 hallazgo triage
 ```
 
-Para cada candidato verás la descripción, el CWE y el código marcado. Responde:
+Se abre una interfaz en la terminal. A la izquierda está la lista de candidatos, en orden de prioridad:
+primero el código alcanzable sin iniciar sesión y sin avisos publicados, al final la configuración (IaC).
+A la derecha está el detalle del seleccionado: descripción, CWE, el código con 8 líneas de contexto, el
+alcance, los avisos publicados que podrían coincidir y cómo corregirlo. Muévete con las flechas.
 
 | Tecla | Acción |
 | --- | --- |
 | `c` | Confirmar: la falla es real y se crea un caso |
 | `d` | Descartar: es un falso positivo; te pide un motivo y no vuelve a preguntar por él |
-| `s` | Saltar: lo decides después |
-| `q` | Salir |
+| `s` | Saltar al siguiente pendiente |
+| `u` | Deshacer la última confirmación o descarte |
+| `e` | Abrir el archivo en tu editor, en la línea del hallazgo (usa `$EDITOR`, o nano) |
+| `/` | Buscar por regla, título, ruta o CWE |
+| `t` | Mostrar u ocultar los de confianza baja |
+| `i` | Mostrar u ocultar la configuración (IaC) |
+| `r` | Mostrar también lo que resolviste en sesiones anteriores |
+| `o` | Cambiar el orden: prioridad, archivo o regla |
+| `q` | Salir (lo decidido ya quedó guardado) |
 
-Confirma uno con `c`. ✅ Deberías ver: `Caso creado: HLZ-2026-0001`. El número cambia según el año y la cantidad de casos que tengas.
+Confirma uno con `c`. ✅ Deberías ver el aviso `Caso HLZ-2026-0001 creado` y una ✔ verde en la fila. El
+número cambia según el año y la cantidad de casos que tengas.
 
-Los candidatos de confianza baja no aparecen por defecto. Para verlos: `hallazgo triage --todos`
+El código con contexto y la tecla `e` necesitan el proyecto en el disco: si escaneaste una URL, repite con
+`hallazgo scan URL --keep ~/hallazgo-lab/proyecto`. Si prefieres el modo anterior, con una pregunta por
+candidato, usa `hallazgo triage --clasico`.
 
 ### 7.2 Calcular la severidad (CVSS 4.0)
 
@@ -651,7 +664,8 @@ pipx uninstall hallazgo
 | Aparece **"Cruce incompleto"** | GitHub, NVD u OSV no respondieron, o llegaste al límite de consultas anónimas | Configura `GITHUB_TOKEN` y `NVD_API_KEY` (paso 10.1) y repite con `--refrescar` |
 | `hallazgo conocidas` muestra 0 avisos | El proyecto no publica avisos, o no está en GitHub | Revisa también cve.org y la página de seguridad del proyecto: 0 no garantiza que no existan |
 | `No existe el caso HLZ-...` | Estás en otra carpeta de trabajo | Ejecuta los comandos desde la carpeta donde hiciste `hallazgo init` |
-| El triage dice que no hay candidatos | Ya se confirmaron o descartaron todos, o son de confianza baja | Usa `hallazgo triage --todos`; los descartes quedan en `.hallazgo/descartados.txt` |
+| El triage dice que no hay candidatos | Ya se confirmaron o descartaron todos, o son de confianza baja | En la interfaz, pulsa `t` (confianza baja) o `r` (resueltos antes); los descartes quedan en `.hallazgo/descartados.txt` |
+| El triage se ve con caracteres raros o sin colores | La terminal no soporta bien la interfaz | Usa otra terminal (QTerminal o la de VS Code) o `hallazgo triage --clasico` |
 
 ---
 
@@ -662,7 +676,7 @@ hallazgo init                                   # crear espacio de trabajo
 hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
 hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos] [--sin-alcance] [--sin-validaciones]
 hallazgo hallazgos                              # ver el último escaneo
-hallazgo triage [--todos]                       # confirmar o descartar candidatos
+hallazgo triage [--todos] [--clasico]           # confirmar o descartar candidatos
 hallazgo cvss <ID>                              # severidad CVSS 4.0
 hallazgo editar <ID> --impacto ... --reproduccion @pasos.md --afectadas ... --corregida ...
 hallazgo report <ID> [--lang en] --out reporte.md

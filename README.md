@@ -44,6 +44,9 @@ flowchart LR
 
 ## Características
 
+![Triage de Hallazgo en la terminal, sobre DVWA](docs/img/triage.svg)
+
+- **Triage en la terminal:** una interfaz con la lista de candidatos por prioridad y, al lado, el código en contexto, el alcance y los avisos publicados que podrían coincidir. Confirmas con `c`, descartas con `d`, deshaces con `u` y abres el archivo en tu editor con `e`.
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP, JavaScript/TypeScript, Go y Java, etiquetadas con CWE.
 - **Configuración de despliegue (IaC):** Dockerfile, docker-compose y Kubernetes (contenedores privilegiados o como root, socket de Docker, `hostPath`, credenciales escritas, `curl | sh`, RBAC con comodines…), en un cuadro aparte porque rara vez son material para un CVE.
 - **Reconoce validaciones:** descarta los flujos en los que el código valida la entrada antes de usarla (`is_numeric`, listas permitidas, `class_exists`, expresiones regulares ancladas, guardias con `exit` o `return`) y los deja a la vista con `hallazgo hallazgos --validados`, con la línea de la validación.
@@ -131,7 +134,7 @@ Al escanear la URL de un repositorio con avisos publicados, aparece además el *
 | `scan <carpeta\|URL>` | Ejecuta los detectores, el triage y el cruce con CVE publicados. Opciones: `--ref`, `--keep`, `--sarif`, `--no-osv`, `--no-cruzar`, `--refrescar`, `--sin-entre-archivos`, `--sin-alcance`, `--sin-validaciones`, `--json` |
 | `conocidas <URL\|carpeta>` | Resumen y lista de los CVE y avisos ya publicados del proyecto. Opciones: `--desde`, `--cwe`, `--todos`, `--archivos`, `--out avisos.md` |
 | `hallazgos` | Muestra los candidatos del último escaneo. Con `--validados`, los flujos descartados por una validación reconocida |
-| `triage` | Revisión interactiva de candidatos; `--todos` incluye los de confianza baja |
+| `triage` | Interfaz de terminal para confirmar o descartar candidatos, con el código en contexto, deshacer, búsqueda y filtros; `--todos` incluye los de confianza baja y `--clasico` vuelve a las preguntas una a una |
 | `cvss <ID>` | Asistente CVSS 4.0 |
 | `editar <ID>` | Completa el impacto, la reproducción, las versiones y el fabricante |
 | `report <ID>` | Reporte CVD en Markdown (`--lang es\|en`) |
@@ -178,7 +181,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Reconocer validaciones (`is_numeric`, `class_exists`, listas permitidas, guardias) para bajar los falsos positivos (v0.6)
 - [x] Reglas para Go y Java, con análisis entre archivos, alcance (gin, net/http, Spring Security) y validaciones (v0.7)
 - [x] Reglas de IaC: Dockerfile, docker-compose y Kubernetes (v0.8)
-- [ ] Interfaz de triage con Textual
+- [x] Interfaz de triage con Textual (v0.9)
 - [ ] Publicación en PyPI
 
 ## Uso responsable

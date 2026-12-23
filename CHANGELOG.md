@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.9.0 — 2026-12-23
+
+- Nuevo: **interfaz de triage en la terminal** (`tui.py`, con Textual). `hallazgo triage` la abre por
+  defecto; `hallazgo triage --clasico` mantiene las preguntas una a una, y se usa sola si la terminal no
+  es interactiva.
+  - A la izquierda, la lista de candidatos en orden de prioridad (código antes que IaC, sin avisos
+    publicados, alcanzable sin login, más severo); a la derecha, el detalle: descripción, CWE, el código
+    con 8 líneas de contexto y la línea marcada, alcance con su camino, avisos que podrían coincidir,
+    notas y cómo corregirlo.
+  - Teclas: `c` confirmar (crea el caso), `d` descartar con motivo, `s` siguiente pendiente, `u`
+    deshacer, `e` abrir el archivo en `$EDITOR` en la línea del hallazgo, `/` buscar, `t` confianza
+    baja, `i` IaC, `r` resueltos en sesiones anteriores, `o` orden (prioridad, archivo o regla).
+  - Cada decisión se guarda al momento en `.hallazgo/`, igual que antes; deshacer borra el caso o el
+    descarte.
+- Las operaciones del triage (`triage_ops.py`) son las mismas en los dos modos; el almacén aprendió a
+  deshacer descartes y borrar un caso recién creado.
+- Nueva dependencia: `textual`.
+
 ## 0.8.0 — 2026-12-23
 
 - Nuevo: **reglas de configuración de despliegue (IaC)**, que aparecen en un cuadro aparte,

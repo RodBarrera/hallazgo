@@ -79,6 +79,17 @@ class Store:
         with self._discard_file.open("a") as fh:
             fh.write(f"{fingerprint} {datetime.now():%Y-%m-%d} {note}\n")
 
+    def undiscard(self, fingerprint: str) -> None:
+        """Quita un descarte (deshacer en el triage)."""
+        p = self._discard_file
+        if p.exists():
+            lines = [l for l in p.read_text().splitlines() if l.strip() and l.split()[0] != fingerprint]
+            p.write_text("".join(f"{l}\n" for l in lines))
+
+    def delete_case(self, case_id: str) -> None:
+        """Borra un caso recién creado (deshacer una confirmación en el triage)."""
+        self.case_path(case_id).unlink(missing_ok=True)
+
     def has_case_for(self, fingerprint: str) -> str | None:
         for c in self.all_cases():
             if c.finding.fingerprint == fingerprint:

@@ -1,0 +1,260 @@
+rules:
+  # Fuentes comunes: net/http, gin, echo, fiber y gorilla/mux. Los tipos (*http.Request, *gin.Context…)
+  # evitan confundir, por ejemplo, c.Query("x") de gin con db.Query(...) de database/sql.
+  - id: go-sqli-string-query
+    languages: [go]
+    severity: ERROR
+    message: Una consulta SQL se arma con datos de la petición mediante concatenación o fmt.Sprintf (inyección SQL).
+    metadata:
+      title: Inyección SQL por construcción dinámica de la consulta
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa parámetros (db.Query("... WHERE id = ?", id) o $1 en PostgreSQL); nunca armes el SQL con strings.
+      references: ["https://cwe.mitre.org/data/definitions/89.html"]
+    mode: taint
+    pattern-sources: &go-sources
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL.Query()'
+          - pattern: '($R : *http.Request).URL.RawQuery'
+          - pattern: '($R : *http.Request).URL.Path'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: mux.Vars(...)
+          - pattern: '($P : httprouter.Params).ByName(...)'
+          - pattern: chi.URLParam(...)
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData()'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+    pattern-sanitizers: &go-numeric
+      # Conversión a número: el resultado ya no puede llevar SQL, comandos ni HTML
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Query($Q, ...)
+              - pattern: $DB.QueryRow($Q, ...)
+              - pattern: $DB.Exec($Q, ...)
+              - pattern: $DB.Prepare($Q)
+              - pattern: $DB.QueryContext($CTX, $Q, ...)
+              - pattern: $DB.QueryRowContext($CTX, $Q, ...)
+              - pattern: $DB.ExecContext($CTX, $Q, ...)
+              - pattern: $DB.PrepareContext($CTX, $Q)
+              - pattern: $DB.Raw($Q, ...)
+              - pattern: $DB.Select($DEST, $Q, ...)
+              - pattern: $DB.Get($DEST, $Q, ...)
+          - pattern-not: '($C : *gin.Context).Query(...)'
+          - pattern-not: '($C : *fiber.Ctx).Query(...)'
+          # Sentencias preparadas: stmt.Query/QueryRow/Exec reciben solo parámetros, no SQL
+          - pattern-not: '($S : *sql.Stmt).$M(...)'
+          - pattern-not-inside: |
+              $DB, $ERR := $X.Prepare(...)
+              ...
+          - pattern-not-inside: |
+              $DB, $ERR = $X.Prepare(...)
+              ...
+          - pattern-not-inside: |
+              $DB, $ERR := $X.PrepareContext(...)
+              ...
+          - focus-metavariable: $Q
+
+  - id: go-command-injection
+    languages: [go]
+    severity: ERROR
+    message: Datos de la petición llegan a un comando del sistema interpretado por una shell, o eligen el programa a ejecutar.
+    metadata:
+      title: Inyección de comandos del sistema operativo
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      confidence: HIGH
+      remediation: Ejecuta el programa directamente (exec.Command("ping", "-c", "1", ip)), sin "sh -c", y valida los argumentos contra una lista permitida.
+      references: ["https://cwe.mitre.org/data/definitions/78.html"]
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sanitizers: *go-numeric
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec.Command($SH, $FLAG, $CMD, ...)
+              - pattern: exec.CommandContext($CTX, $SH, $FLAG, $CMD, ...)
+          - metavariable-regex:
+              metavariable: $SH
+              regex: ^"(/bin/|/usr/bin/)?(sh|bash|zsh|dash|ksh|cmd|cmd\.exe|powershell|pwsh)"$
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: ^"(-c|/c|/C|-Command)"$
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern: exec.Command($PROG, ...)
+              - pattern: exec.CommandContext($CTX, $PROG, ...)
+              - pattern: syscall.Exec($PROG, ...)
+          - focus-metavariable: $PROG
+
+  - id: go-path-traversal
+    languages: [go]
+    severity: WARNING
+    message: Una ruta de archivo depende de datos de la petición sin validar (recorrido de directorios).
+    metadata:
+      title: Recorrido de directorios
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      confidence: MEDIUM
+      remediation: Usa filepath.Base o filepath.Clean y verifica con strings.HasPrefix que la ruta final quede dentro del directorio permitido (o usa os.Root en Go 1.24+).
+      references: ["https://cwe.mitre.org/data/definitions/22.html"]
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: filepath.Base(...)
+          - pattern: path.Base(...)
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Open($P)
+              - pattern: os.OpenFile($P, ...)
+              - pattern: os.ReadFile($P)
+              - pattern: os.WriteFile($P, ...)
+              - pattern: os.Create($P)
+              - pattern: os.Remove($P)
+              - pattern: os.RemoveAll($P)
+              - pattern: ioutil.ReadFile($P)
+              - pattern: ioutil.WriteFile($P, ...)
+              - pattern: http.ServeFile($W, $R, $P)
+              - pattern: '($C : *gin.Context).File($P)'
+              - pattern: '($C : *gin.Context).FileAttachment($P, ...)'
+              - pattern: '($C : echo.Context).File($P)'
+          - focus-metavariable: $P
+
+  - id: go-ssrf
+    languages: [go]
+    severity: WARNING
+    message: El servidor hace una petición HTTP a una URL controlada por el usuario (SSRF).
+    metadata:
+      title: Falsificación de peticiones del lado del servidor (SSRF)
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      remediation: Valida el host contra una lista permitida y bloquea direcciones internas, de loopback y de metadatos (169.254.169.254).
+      references: ["https://cwe.mitre.org/data/definitions/918.html"]
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($U)
+              - pattern: http.Head($U)
+              - pattern: http.Post($U, ...)
+              - pattern: http.PostForm($U, ...)
+              - pattern: http.NewRequest($M, $U, ...)
+              - pattern: http.NewRequestWithContext($CTX, $M, $U, ...)
+              - pattern: '($CL : *http.Client).Get($U)'
+              - pattern: '($CL : *http.Client).Post($U, ...)'
+          - focus-metavariable: $U
+
+  - id: go-reflected-xss
+    languages: [go]
+    severity: WARNING
+    message: Datos de la petición se escriben en la respuesta HTTP sin escapar (XSS reflejado).
+    metadata:
+      title: Cross-site scripting reflejado
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: LOW
+      remediation: Usa html/template (escapa solo) o html.EscapeString, y define Content-Type. Si la respuesta es JSON, usa json.NewEncoder.
+      references: ["https://cwe.mitre.org/data/definitions/79.html"]
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: html.EscapeString(...)
+          - pattern: template.HTMLEscapeString(...)
+          - pattern: template.JSEscapeString(...)
+          - pattern: url.QueryEscape(...)
+          - pattern: url.PathEscape(...)
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.Quote(...)
+          - pattern: json.Marshal(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'fmt.Fprintf(($W : http.ResponseWriter), ...)'
+              - pattern: 'fmt.Fprint(($W : http.ResponseWriter), ...)'
+              - pattern: 'fmt.Fprintln(($W : http.ResponseWriter), ...)'
+              - pattern: 'io.WriteString(($W : http.ResponseWriter), ...)'
+              - pattern: '($W : http.ResponseWriter).Write(...)'
+              - pattern: template.HTML(...)
+              - pattern: '($C : *gin.Context).Data($CODE, "text/html", ...)'
+              - pattern: '($C : echo.Context).HTML($CODE, ...)'
+
+  - id: go-open-redirect
+    languages: [go]
+    severity: WARNING
+    message: La respuesta redirige a una URL controlada por el usuario (redirección abierta).
+    metadata:
+      title: Redirección abierta
+      cwe: ["CWE-601: URL Redirection to Untrusted Site"]
+      confidence: MEDIUM
+      remediation: Redirige solo a rutas relativas que empiecen con "/" (y no con "//") o a destinos de una lista permitida.
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $R, $U, ...)
+              - pattern: '($C : *gin.Context).Redirect($CODE, $U)'
+              - pattern: '($C : echo.Context).Redirect($CODE, $U)'
+          - focus-metavariable: $U
+
+  - id: go-template-injection
+    languages: [go]
+    severity: ERROR
+    message: Datos de la petición forman parte del texto de una plantilla que se compila (inyección de plantillas).
+    metadata:
+      title: Inyección de plantillas del lado del servidor
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      confidence: HIGH
+      remediation: Pasa los datos como argumento de Execute, nunca como parte del texto de la plantilla.
+    mode: taint
+    pattern-sources: *go-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $TPL.Parse($T)
+              - pattern: template.Must($TPL.Parse($T))
+          - focus-metavariable: $T
+
+  - id: go-tls-insecure-skip-verify
+    languages: [go]
+    severity: WARNING
+    message: Se desactiva la verificación de certificados TLS (InsecureSkipVerify).
+    metadata:
+      title: Verificación TLS desactivada
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      confidence: HIGH
+      remediation: Elimina InsecureSkipVerify; si usas una CA propia, cárgala en RootCAs.
+    pattern-either:
+      - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+      - pattern: $CFG.InsecureSkipVerify = true

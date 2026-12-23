@@ -10,7 +10,8 @@ from hallazgo import triage, validation
 from hallazgo.models import Finding, Location
 
 ROOT = Path(__file__).resolve().parent / "fixtures_validaciones"
-RULE = {".php": "php-command-injection", ".py": "py-command-injection", ".js": "js-command-injection"}
+RULE = {".php": "php-command-injection", ".py": "py-command-injection", ".js": "js-command-injection",
+        ".go": "go-command-injection", ".java": "java-command-injection"}
 
 
 def marked():

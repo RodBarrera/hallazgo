@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.7.0 — 2026-12-23
+
+- Nuevo: **reglas para Go** (`rules/go.yml`): inyección SQL (también sqlx y gorm), inyección de comandos
+  con `sh -c` o programa elegido por el usuario, recorrido de directorios, SSRF, XSS reflejado,
+  redirección abierta, inyección de plantillas y TLS sin verificar. Fuentes de net/http, gin, echo,
+  fiber, chi, gorilla/mux y httprouter, con tipos (`*http.Request`, `*gin.Context`) para no confundir
+  `c.Query()` de gin con `db.Query()`. Las sentencias preparadas (`stmt.QueryRow(id)`) no se marcan.
+- Nuevo: **reglas para Java** (`rules/java.yml`): inyección SQL (JDBC, JdbcTemplate, JPA, Hibernate),
+  MyBatis con `${}` (en anotaciones y en mappers XML), inyección de comandos, recorrido de directorios,
+  SSRF, XSS (Servlets y controladores REST que devuelven HTML), redirección abierta, inyección de
+  expresiones (SpEL, OGNL, MVEL, ScriptEngine, Groovy), inyección LDAP, deserialización insegura
+  (ObjectInputStream, XMLDecoder, XStream, SnakeYAML), XXE y certificados TLS aceptados sin
+  verificar. Fuentes de Servlets y de controladores Spring (con o sin `@RequestParam`) y JAX-RS.
+- El **análisis entre archivos** sigue funciones y métodos en Go y Java. En Java solo cuenta las
+  llamadas sin receptor, con `this`, con el nombre de la clase o sobre una variable de esa clase, para
+  no confundir un método propio llamado `setHeader` con `response.setHeader`.
+- **Alcance** en Go: rutas de net/http (incluido `"GET /ruta"` de Go 1.22), gin, echo, chi, fiber,
+  gorilla/mux y httprouter; middleware de autenticación en la ruta (`AuthCheck(handler)`), en el
+  router (`r.Use(Auth())`) o en el grupo (`r.Group("/admin", Auth())`). En Java: controladores Spring
+  (prefijo de la clase incluido), JAX-RS, Servlets (`@WebServlet`) y filtros; `@PreAuthorize`,
+  `@Secured`, `@RolesAllowed`, `@PermitAll`, y la configuración de **Spring Security**
+  (`anyRequest().authenticated()` con sus rutas `permitAll()`).
+- **Validaciones** en Go: `if _, err := strconv.Atoi(x); err != nil { return }`, expresiones regulares
+  ancladas (`regexp.MustCompile(\`^…$\`)`), mapas y listas literales (`if _, ok := permitidos[x]; !ok`,
+  `slices.Contains`). En Java: `String.matches`, `Pattern.matcher(x).matches()`,
+  `StringUtils.isNumeric`, `PERMITIDOS.contains(x)`.
+- Medido en apps vulnerables a propósito: GoVWA (6 candidatos: la inyección SQL entre archivos y los 5
+  XSS con `template.HTML`), java-sec-code (70) y WebGoat (90).
+- Corregido: el análisis entre archivos tomaba `else if (…) {` como la declaración de una función.
+
 ## 0.6.0 — 2026-12-23
 
 - Nuevo: **reconoce validaciones** de la entrada (`validation.py`), activado por defecto. Un flujo se

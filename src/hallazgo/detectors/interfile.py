@@ -34,7 +34,8 @@ from . import read_snippet
 from .semgrep_detector import CONFIDENCE_MAP, HEAVY_DIRS, IGNORE_FLAG, SEVERITY_MAP, _cwes, rules_dir
 
 SKIP_DIRS = {"node_modules", "vendor", ".git", ".venv", "venv", "dist", "build", "bower_components"}
-EXTS = {"php": {".php", ".inc", ".phtml"}, "python": {".py"}, "javascript": {".js", ".mjs", ".cjs", ".ts"}}
+EXTS = {"php": {".php", ".inc", ".phtml"}, "python": {".py"}, "javascript": {".js", ".mjs", ".cjs", ".ts"},
+        "go": {".go"}, "java": {".java"}}
 LANG_OF_EXT = {e: lang for lang, exts in EXTS.items() for e in exts}
 
 # --- A) includes de PHP
@@ -54,6 +55,12 @@ FUNC_RX = {
     "javascript": re.compile(r"(?:function\s+([A-Za-z_$][\w$]*)\s*\(|([A-Za-z_$][\w$]*)\s*[:=]\s*(?:async\s*)?"
                              r"(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)|^\s*(?:async\s+)?"
                              r"([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{)", re.M),
+    "go": re.compile(r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*[\[(]", re.M),
+    "java": re.compile(r"^[ \t]*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|protected|static|final|synchronized|"
+                       r"abstract|default|native)\s+)*(?:<[^>]+>\s+)?(?!(?:else|return|new|throw|case)\b)"
+                       r"[A-Za-z_$][\w$.<>\[\],?]*(?:<[^>]*>)?(?:\[\])*\s+"
+                       r"(?!(?:if|while|for|switch|catch|synchronized|try)\b)([A-Za-z_$][\w$]*)\s*\([^;{]*?\)"
+                       r"\s*(?:throws\s+[\w$., ]+)?\s*\{", re.M),
 }
 GENERIC_NAMES = {"get", "set", "run", "exec", "query", "execute", "render", "send", "write", "read", "load",
                  "save", "open", "call", "apply", "handle", "process", "main", "init", "__init__", "constructor",
@@ -64,6 +71,9 @@ PARAM_SOURCE = {
     "python": ["def $FUNC(..., $PARAM, ...):\n  ..."],
     "javascript": ["function $FUNC(..., $PARAM, ...) { ... }", "$FUNC = (..., $PARAM, ...) => $BODY",
                    "$FUNC(..., $PARAM, ...) { ... }"],
+    "go": ["func $FUNC(..., $PARAM $T, ...) { ... }", "func ($RECV $RT) $FUNC(..., $PARAM $T, ...) { ... }",
+           "func $FUNC(..., $PARAM $T, ...) $RET { ... }", "func ($RECV $RT) $FUNC(..., $PARAM $T, ...) $RET { ... }"],
+    "java": ["$RET $FUNC(..., $T $PARAM, ...) { ... }"],
 }
 
 
@@ -124,6 +134,10 @@ def _lang(rule: dict) -> str | None:
         return "python"
     if "javascript" in langs or "typescript" in langs:
         return "javascript"
+    if "go" in langs:
+        return "go"
+    if "java" in langs:
+        return "java"
     return None
 
 
@@ -275,8 +289,20 @@ def _summary_rule(rule: dict, lang: str) -> dict:
     return new
 
 
-def _call_sinks(lang: str, names: list[str]) -> list[dict]:
+def _call_sinks(lang: str, names: list[str], classes: dict[str, str] | None = None) -> list[dict]:
     rx = "^(" + "|".join(re.escape(n) for n in sorted(names)) + ")$"
+    if lang == "java":
+        # En Java el nombre de un método propio suele coincidir con métodos de la biblioteca
+        # (response.setHeader, url.openStream…): solo cuentan las llamadas sin receptor, con this,
+        # con el nombre de la clase o sobre una variable declarada de esa clase.
+        out = []
+        for n in sorted(names):
+            cls = (classes or {}).get(n)
+            pats = [f"{n}(...)", f"this.{n}(...)"]
+            if cls:
+                pats += [f"{cls}.{n}(...)", f"({cls} $OBJ).{n}(...)"]
+            out.append({"pattern-either": [{"pattern": p} for p in pats]})
+        return [{"pattern-either": out}] if len(out) > 1 else out
     if lang == "php":
         pats = ["$FN(...)", "$OBJ->$FN(...)", "$CLS::$FN(...)"]
     else:
@@ -285,11 +311,22 @@ def _call_sinks(lang: str, names: list[str]) -> list[dict]:
                           {"metavariable-regex": {"metavariable": "$FN", "regex": rx}}]}]
 
 
-def _derived_rule(rule: dict, lang: str, names: list[str], level: int) -> dict:
+def _derived_rule(rule: dict, lang: str, names: list[str], level: int,
+                  classes: dict[str, str] | None = None) -> dict:
     new = {k: v for k, v in rule.items() if k not in ("pattern-sinks", "id")}
     new["id"] = f"{rule['id']}__via{level}"
-    new["pattern-sinks"] = _call_sinks(lang, names)
+    new["pattern-sinks"] = _call_sinks(lang, names, classes)
     return new
+
+
+def _declaring_class(root: Path, rel: str, line: int) -> str | None:
+    """Clase Java que contiene la línea (la declaración de clase más cercana hacia arriba)."""
+    lines = _read(root / rel).splitlines()[:line]
+    for l in reversed(lines):
+        m = re.search(r"\b(?:class|enum|record|interface)\s+([A-Z][\w$]*)", l)
+        if m:
+            return m.group(1)
+    return None
 
 
 # ===================================================================== detector
@@ -343,7 +380,9 @@ class InterfileDetector:
                     break
                 for rid, fns in wrappers.items():
                     known.setdefault(rid, {}).update(fns)
-                derived = {rid: _derived_rule(by_id[rid], _lang(by_id[rid]), list(fns), level)
+                derived = {rid: _derived_rule(by_id[rid], _lang(by_id[rid]), list(fns), level,
+                                              {fn: _declaring_class(root, *loc) for fn, loc in fns.items()}
+                                              if _lang(by_id[rid]) == "java" else None)
                            for rid, fns in wrappers.items()}
                 rules = list(derived.values())
                 if level < self.levels:        # en la misma pasada, el resumen del nivel siguiente

@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
-CODE = [p for p in FIXTURES.rglob("*") if p.suffix in {".py", ".php", ".js"} and p.name != "settings.py"]
+CODE = [p for p in FIXTURES.rglob("*") if p.suffix in {".py", ".php", ".js", ".go", ".java"} and p.name != "settings.py"]
 
 
 def marks(path: Path, word: str) -> set[int]:

@@ -1,0 +1,453 @@
+rules:
+  # Fuentes: Servlets (HttpServletRequest) y parámetros de controladores Spring (@RequestParam, @PathVariable,
+  # @RequestHeader, @CookieValue, @RequestBody).
+  - id: java-sqli-string-query
+    languages: [java]
+    severity: ERROR
+    message: Una consulta SQL se arma concatenando datos de la petición (inyección SQL).
+    metadata:
+      title: Inyección SQL por construcción dinámica de la consulta
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa PreparedStatement con parámetros (?), o los parámetros con nombre de JPA/JdbcTemplate.
+      references: ["https://cwe.mitre.org/data/definitions/89.html"]
+    mode: taint
+    pattern-sources: &java-sources
+      - pattern-either:
+          - pattern: (HttpServletRequest $REQ).getParameter(...)
+          - pattern: (HttpServletRequest $REQ).getParameterValues(...)
+          - pattern: (HttpServletRequest $REQ).getParameterMap()
+          - pattern: (HttpServletRequest $REQ).getHeader(...)
+          - pattern: (HttpServletRequest $REQ).getHeaders(...)
+          - pattern: (HttpServletRequest $REQ).getQueryString()
+          - pattern: (HttpServletRequest $REQ).getCookies()
+          - pattern: (HttpServletRequest $REQ).getInputStream()
+          - pattern: (HttpServletRequest $REQ).getReader()
+          - pattern: (HttpServletRequest $REQ).getPathInfo()
+          - pattern: (HttpServletRequest $REQ).getRequestURI()
+          - pattern: (ServletRequest $REQ).getParameter(...)
+          - pattern: WebUtils.getCookie(...)
+          - pattern: getCookie((HttpServletRequest $REQ), ...)
+          # Parámetros String de un controlador Spring, con o sin @RequestParam (Spring los llena con la petición)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      @$MAP(...)
+                      $RET $FUNC(..., String $PARAM, ...) { ... }
+                  - pattern-inside: |
+                      @$MAP
+                      $RET $FUNC(..., String $PARAM, ...) { ... }
+              - metavariable-regex:
+                  metavariable: $MAP
+                  regex: ^(Get|Post|Put|Delete|Patch|Request)Mapping$
+              - pattern: $PARAM
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $RET $FUNC(..., @$ANN(...) $T $PARAM, ...) { ... }
+                  - pattern-inside: |
+                      $RET $FUNC(..., @$ANN $T $PARAM, ...) { ... }
+              - metavariable-regex:
+                  metavariable: $ANN
+                  regex: ^(RequestParam|PathVariable|RequestHeader|CookieValue|RequestBody|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam)$
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(String|Object|Map.*|List<String>|String\[\]|MultiValueMap.*)$
+              - pattern: $PARAM
+    pattern-sanitizers: &java-numeric
+      # Conversión a número o UUID: el resultado ya no puede llevar SQL, comandos ni HTML
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: Double.parseDouble(...)
+          - pattern: Short.parseShort(...)
+          - pattern: Boolean.parseBoolean(...)
+          - pattern: UUID.fromString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (java.sql.Statement $S).executeQuery($Q)
+              - pattern: (java.sql.Statement $S).execute($Q, ...)
+              - pattern: (java.sql.Statement $S).executeUpdate($Q, ...)
+              - pattern: (java.sql.Statement $S).addBatch($Q)
+              - pattern: $S.executeQuery($Q)
+              - pattern: $S.executeUpdate($Q)
+              - pattern: $S.addBatch($Q)
+              - pattern: $CONN.prepareStatement($Q, ...)
+              - pattern: $CONN.prepareCall($Q, ...)
+              - pattern: $JDBC.queryForObject($Q, ...)
+              - pattern: $JDBC.queryForList($Q, ...)
+              - pattern: $JDBC.queryForMap($Q, ...)
+              - pattern: $JDBC.queryForRowSet($Q, ...)
+              - pattern: (JdbcTemplate $JDBC).query($Q, ...)
+              - pattern: (JdbcTemplate $JDBC).update($Q, ...)
+              - pattern: (JdbcTemplate $JDBC).execute($Q, ...)
+              - pattern: $EM.createQuery($Q, ...)
+              - pattern: $EM.createNativeQuery($Q, ...)
+              - pattern: $SESSION.createSQLQuery($Q)
+          - focus-metavariable: $Q
+
+  - id: java-command-injection
+    languages: [java]
+    severity: ERROR
+    message: Datos de la petición llegan a la ejecución de un comando del sistema operativo.
+    metadata:
+      title: Inyección de comandos del sistema operativo
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      confidence: HIGH
+      remediation: Usa ProcessBuilder con argumentos separados, sin "sh -c", y valida contra una lista permitida.
+      references: ["https://cwe.mitre.org/data/definitions/78.html"]
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sanitizers: *java-numeric
+    pattern-sinks:
+      - pattern-either:
+          - pattern: Runtime.getRuntime().exec(...)
+          - pattern: (Runtime $RT).exec(...)
+          - pattern: new ProcessBuilder(...)
+          - pattern: (ProcessBuilder $PB).command(...)
+
+  - id: java-path-traversal
+    languages: [java]
+    severity: WARNING
+    message: Una ruta de archivo depende de datos de la petición sin validar (recorrido de directorios).
+    metadata:
+      title: Recorrido de directorios
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      confidence: MEDIUM
+      remediation: Normaliza con Path.normalize() y verifica con startsWith que la ruta quede dentro del directorio base; o usa solo el nombre (FilenameUtils.getName).
+      references: ["https://cwe.mitre.org/data/definitions/22.html"]
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: FilenameUtils.getName(...)
+          - pattern: (Path $P).getFileName()
+          - pattern: new File(...).getName()
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File($P, ...)
+              - pattern: new File($DIR, $P)
+              - pattern: new FileInputStream($P, ...)
+              - pattern: new FileOutputStream($P, ...)
+              - pattern: new FileReader($P, ...)
+              - pattern: new FileWriter($P, ...)
+              - pattern: new RandomAccessFile($P, ...)
+              - pattern: Paths.get($P, ...)
+              - pattern: Path.of($P, ...)
+              - pattern: (Path $BASE).resolve($P)
+              - pattern: Files.readAllBytes($P)
+              - pattern: Files.readString($P, ...)
+              - pattern: Files.newInputStream($P, ...)
+              - pattern: Files.delete($P)
+              - pattern: new ClassPathResource($P, ...)
+              - pattern: new FileSystemResource($P)
+          - focus-metavariable: $P
+
+  - id: java-ssrf
+    languages: [java]
+    severity: WARNING
+    message: El servidor hace una petición HTTP a una URL controlada por el usuario (SSRF).
+    metadata:
+      title: Falsificación de peticiones del lado del servidor (SSRF)
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      remediation: Valida el host contra una lista permitida y bloquea direcciones internas, de loopback y de metadatos.
+      references: ["https://cwe.mitre.org/data/definitions/918.html"]
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($U)
+              - pattern: URI.create($U)
+              - pattern: new URI($U)
+              - pattern: (RestTemplate $RT).getForObject($U, ...)
+              - pattern: (RestTemplate $RT).getForEntity($U, ...)
+              - pattern: (RestTemplate $RT).postForObject($U, ...)
+              - pattern: (RestTemplate $RT).exchange($U, ...)
+              - pattern: $WC.get().uri($U, ...)
+              - pattern: Jsoup.connect($U)
+          - focus-metavariable: $U
+
+  - id: java-reflected-xss
+    languages: [java]
+    severity: WARNING
+    message: Datos de la petición se escriben en la respuesta HTTP sin escapar (XSS reflejado).
+    metadata:
+      title: Cross-site scripting reflejado
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: MEDIUM
+      remediation: Escapa la salida (Encode.forHtml de OWASP Java Encoder, HtmlUtils.htmlEscape de Spring) o usa una plantilla con autoescape (Thymeleaf th:text).
+      references: ["https://cwe.mitre.org/data/definitions/79.html"]
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Encode.$F(...)
+          - pattern: HtmlUtils.htmlEscape(...)
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: StringEscapeUtils.escapeHtml(...)
+          - pattern: ESAPI.encoder().$F(...)
+          - pattern: URLEncoder.encode(...)
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: (HttpServletResponse $RESP).getWriter().$M(...)
+          - pattern: (HttpServletResponse $RESP).getOutputStream().$M(...)
+          - pattern: (PrintWriter $W).print(...)
+          - pattern: (PrintWriter $W).println(...)
+          - pattern: (PrintWriter $W).write(...)
+          - pattern: (PrintWriter $W).printf(...)
+          - pattern: (PrintWriter $W).append(...)
+          - pattern: (JspWriter $W).print(...)
+          - pattern: (JspWriter $W).println(...)
+
+  - id: java-spring-xss-return
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Un controlador REST devuelve un String con datos de la petición. Si el navegador lo recibe como text/html
+      (Spring negocia el tipo según el encabezado Accept), es un XSS reflejado.
+    metadata:
+      title: Posible cross-site scripting en la respuesta de un controlador
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      confidence: LOW
+      remediation: Escapa con HtmlUtils.htmlEscape, devuelve un objeto que se serialice como JSON, o fija produces = "text/plain" o "application/json".
+    # Lo que devuelve otra función (la respuesta de un servicio, un conteo…) no se considera HTML del atacante
+    options:
+      taint_assume_safe_functions: true
+      taint_assume_safe_indexes: true
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Encode.$F(...)
+          - pattern: HtmlUtils.htmlEscape(...)
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @RestController
+                  class $C { ... }
+              - pattern-inside: |
+                  @ResponseBody
+                  $RET $F(...) { ... }
+          - pattern-inside: |
+              String $F(...) { ... }
+          - pattern-not-inside: |
+              @$MAP(..., produces = $P, ...)
+              String $F(...) { ... }
+          - pattern: return $X;
+          - focus-metavariable: $X
+
+  - id: java-open-redirect
+    languages: [java]
+    severity: WARNING
+    message: La respuesta redirige a una URL controlada por el usuario (redirección abierta).
+    metadata:
+      title: Redirección abierta
+      cwe: ["CWE-601: URL Redirection to Untrusted Site"]
+      confidence: MEDIUM
+      remediation: Redirige solo a rutas relativas que empiecen con "/" (y no con "//") o a destinos de una lista permitida.
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $RESP).sendRedirect($U)
+              - pattern: (HttpServletResponse $RESP).setHeader("Location", $U)
+              - pattern: new RedirectView($U, ...)
+              - pattern: new ModelAndView("redirect:" + $U)
+              - pattern: return "redirect:" + $U;
+          - focus-metavariable: $U
+
+  - id: java-expression-injection
+    languages: [java]
+    severity: ERROR
+    message: Datos de la petición se evalúan como expresión SpEL, OGNL, MVEL o como script (ejecución de código).
+    metadata:
+      title: Inyección de expresiones o código
+      cwe: ["CWE-917: Improper Neutralization of Special Elements used in an Expression Language Statement"]
+      confidence: HIGH
+      remediation: No evalúes expresiones con datos externos; si es indispensable, usa SimpleEvaluationContext.
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sinks:
+      - pattern-either:
+          - pattern: (ExpressionParser $P).parseExpression(...)
+          - pattern: (SpelExpressionParser $P).parseExpression(...)
+          - pattern: Ognl.getValue(...)
+          - pattern: Ognl.parseExpression(...)
+          - pattern: MVEL.eval(...)
+          - pattern: (ScriptEngine $E).eval(...)
+          - pattern: (GroovyShell $G).evaluate(...)
+
+  - id: java-ldap-injection
+    languages: [java]
+    severity: ERROR
+    message: Un filtro LDAP se arma con datos de la petición (inyección LDAP).
+    metadata:
+      title: Inyección LDAP
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query"]
+      confidence: MEDIUM
+      remediation: Escapa los valores (LdapEncoder.filterEncode de Spring) o usa filtros parametrizados ({0}).
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: LdapEncoder.filterEncode(...)
+          - pattern: LdapEncoder.nameEncode(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (DirContext $CTX).search($BASE, $F, ...)
+              - pattern: (InitialDirContext $CTX).search($BASE, $F, ...)
+              - pattern: (LdapTemplate $T).search($BASE, $F, ...)
+          - focus-metavariable: $F
+
+  - id: java-insecure-deserialization
+    languages: [java]
+    severity: ERROR
+    message: Se deserializan datos de la petición con un mecanismo que permite crear objetos arbitrarios.
+    metadata:
+      title: Deserialización insegura
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      confidence: HIGH
+      remediation: Usa JSON con tipos fijos; si necesitas ObjectInputStream, filtra las clases con ObjectInputFilter. En SnakeYAML usa SafeConstructor.
+      references: ["https://cwe.mitre.org/data/definitions/502.html"]
+    mode: taint
+    pattern-sources: *java-sources
+    pattern-sinks:
+      - pattern-either:
+          - pattern: new ObjectInputStream(...)
+          - pattern: new XMLDecoder(...)
+          - pattern: (XStream $X).fromXML(...)
+          - pattern: new Yaml().load(...)
+          - pattern: (Yaml $Y).load(...)
+          - pattern: SerializationUtils.deserialize(...)
+
+  - id: java-xxe-documentbuilder
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Se crea un parser XML sin desactivar las entidades externas (XXE). Si procesa XML del usuario, permite
+      leer archivos del servidor o hacer peticiones internas.
+    metadata:
+      title: Entidades externas XML habilitadas (XXE)
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      confidence: LOW
+      remediation: >-
+        Llama a setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) o, en XMLInputFactory,
+        setProperty(XMLInputFactory.SUPPORT_DTD, false).
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: $F = DocumentBuilderFactory.newInstance();
+          - pattern: $F = SAXParserFactory.newInstance();
+          - pattern: $F = XMLInputFactory.newInstance();
+          - pattern: $F = XMLInputFactory.newFactory();
+          - pattern: $T $F = DocumentBuilderFactory.newInstance();
+          - pattern: $T $F = SAXParserFactory.newInstance();
+          - pattern: $T $F = XMLInputFactory.newInstance();
+          - pattern: $T $F = XMLInputFactory.newFactory();
+          - pattern: $T $F = XMLReaderFactory.createXMLReader();
+          - pattern: $T $F = new SAXReader();
+          - pattern: $T $F = new SAXBuilder();
+          - pattern: $F = new SAXReader();
+          - pattern: $F = new SAXBuilder();
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $F.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $F.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $F.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $F.setProperty("javax.xml.stream.supportDTD", false);
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $F.setFeature("http://xml.org/sax/features/external-general-entities", false);
+      # El ajuste puede hacerse sobre el lector que entrega el parser (spf → saxParser → getXMLReader())
+      - pattern-not-inside: |
+          $T $F = $INIT;
+          ...
+          $T2 $P = $F.$NEWP();
+          ...
+          $T3 $R = $P.getXMLReader();
+          ...
+          $R.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+
+  - id: java-mybatis-sqli-annotation
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Una consulta MyBatis usa ${...}, que inserta el valor tal cual en el SQL. Si el valor viene del usuario,
+      es inyección SQL (#{...} sí usa parámetros).
+    metadata:
+      title: Inyección SQL en MyBatis (${} en lugar de #{})
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa #{param}. Para ORDER BY o nombres de columna, valida contra una lista permitida antes de usar ${}.
+    patterns:
+      - pattern-either:
+          - pattern: "@Select($Q)"
+          - pattern: "@Update($Q)"
+          - pattern: "@Delete($Q)"
+          - pattern: "@Insert($Q)"
+          - pattern: "@Select({..., $Q, ...})"
+      - metavariable-regex:
+          metavariable: $Q
+          regex: .*\$\{
+
+  - id: java-mybatis-sqli-xml
+    languages: [regex]
+    severity: WARNING
+    message: >-
+      Un mapper XML de MyBatis usa ${...}, que inserta el valor tal cual en el SQL. Si el valor viene del usuario,
+      es inyección SQL (#{...} sí usa parámetros).
+    metadata:
+      title: Inyección SQL en MyBatis (${} en lugar de #{})
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      confidence: MEDIUM
+      remediation: Usa #{param}. Para ORDER BY o nombres de columna, valida contra una lista permitida antes de usar ${}.
+    paths:
+      include: ["*Mapper.xml", "*mapper.xml", "*Mapper*.xml", "**/mapper/**/*.xml", "**/mappers/**/*.xml"]
+    pattern-regex: (?i)(where|and|or|order\s+by|like|in|values|set|=)\s*[('"%]*\$\{[^}]+\}
+
+  - id: java-trust-all-certificates
+    languages: [java]
+    severity: WARNING
+    message: Un TrustManager o HostnameVerifier acepta cualquier certificado o nombre de host.
+    metadata:
+      title: Verificación TLS desactivada
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      confidence: HIGH
+      remediation: Usa el TrustManager por defecto; si necesitas una CA propia, cárgala en un KeyStore.
+    pattern-either:
+      - pattern: |
+          public void checkServerTrusted(...) { }
+      - patterns:
+          - pattern: |
+              public boolean verify(String $H, SSLSession $S) { return true; }
+      - pattern: (HttpsURLConnection $C).setHostnameVerifier((...) -> true)
+      - pattern: HttpsURLConnection.setDefaultHostnameVerifier((...) -> true)
+      - pattern: NoopHostnameVerifier.INSTANCE

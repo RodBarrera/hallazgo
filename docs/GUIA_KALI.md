@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.6.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.7.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -190,7 +190,7 @@ cd ~/hallazgo-trabajo
 hallazgo scan ~/Documents/hallazgo/tests/fixtures
 ```
 
-✅ Deberías ver un resumen con **28 candidatos** (22 dentro de un mismo archivo y 6 entre archivos) y una tabla como esta:
+✅ Deberías ver un resumen con **58 candidatos** en Python, PHP, JavaScript, Go y Java (10 de ellos entre archivos) y una tabla como esta:
 
 ```
 ┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓

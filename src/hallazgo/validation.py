@@ -25,7 +25,8 @@ from pathlib import Path
 from .models import Finding
 
 LANG_EXT = {".php": "php", ".inc": "php", ".phtml": "php", ".py": "python",
-            ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "javascript"}
+            ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "javascript",
+            ".go": "go", ".java": "java"}
 MAX_DERIVE = 3
 
 # ----------------------------------------------------------------------------- validadores
@@ -46,6 +47,22 @@ TERMINATORS = {
     "php": re.compile(r"^\s*(exit|die|return|throw|continue|break)\b"),
     "javascript": re.compile(r"^\s*(return|throw|continue|break|process\.exit)\b"),
     "python": re.compile(r"^\s*(return|raise|continue|break|abort\s*\(|sys\.exit\s*\(|flask\.abort\s*\()"),
+    "go": re.compile(r"^\s*(return|panic\s*\(|continue|break|os\.Exit\s*\(|log\.Fatal\w*\s*\(|log\.Panic\w*\s*\()"),
+    "java": re.compile(r"^\s*(return|throw|continue|break|System\.exit\s*\()"),
+}
+# Java: métodos que validan el formato completo del texto
+JAVA_FUNCS = {"StringUtils.isNumeric", "StringUtils.isAlphanumeric", "StringUtils.isAlpha", "NumberUtils.isDigits",
+              "NumberUtils.isParsable", "NumberUtils.isCreatable", "NumberUtils.isNumber", "InetAddresses.isInetAddress",
+              "InetAddresses.isUriInetAddress"}
+# Go: funciones que devuelven error si el texto no tiene el formato (n, err := strconv.Atoi(x))
+GO_PARSERS = re.compile(r"(?:strconv\.(?:Atoi|ParseInt|ParseUint|ParseFloat|ParseBool)|uuid\.Parse|netip\.ParseAddr|"
+                        r"netip\.ParseAddrPort|mail\.ParseAddress)\s*\(\s*([\w.\[\]]+)")
+# accesos directos a la petición: si aparecen en la operación peligrosa, el dato no pasó por una variable validada
+DIRECT_REQUEST = {
+    "go": re.compile(r"\.(FormValue|PostFormValue|URL|Query|DefaultQuery|Param|Params|PostForm|DefaultPostForm|"
+                     r"Header|GetHeader|Cookie|Body|QueryParam|PathValue)\b"),
+    "java": re.compile(r"\.(getParameter|getParameterValues|getHeader|getQueryString|getCookies|getInputStream|"
+                       r"getReader|getPathInfo|getRequestURI)\b"),
 }
 REQUEST_ROOTS = {"request", "req", "flask", "self"}
 KEYWORDS = {"if", "else", "elif", "for", "while", "return", "and", "or", "not", "in", "is", "None", "True",
@@ -57,9 +74,10 @@ KEYWORDS = {"if", "else", "elif", "for", "while", "return", "and", "or", "not", 
 class IfStmt:
     pos: int                       # posición del "if"
     cond: str
-    then: tuple[int, int]          # rango del bloque "entonces"
-    els: tuple[int, int] | None    # rango del "else" (sin else if)
-    parent: tuple[int, int]        # bloque que contiene al if
+    init: str = ""                 # Go: sentencia inicial (if n, err := strconv.Atoi(x); err != nil)
+    then: tuple[int, int] = (0, 0)          # rango del bloque "entonces"
+    els: tuple[int, int] | None = None      # rango del "else" (sin else if)
+    parent: tuple[int, int] = (0, 0)        # bloque que contiene al if
 
 
 # ----------------------------------------------------------------------------- texto
@@ -82,7 +100,7 @@ def _mask(text: str, lang: str, strings: bool) -> str:
             j = n if j == -1 else j + 3
             blank(i + 3, j - 3)          # siempre: docstrings no son código
             i = j
-        elif c in "'\"" or (c == "`" and lang == "javascript"):
+        elif c in "'\"" or (c == "`" and lang in ("javascript", "go")):
             j = i + 1
             while j < n and text[j] != c and not (text[j] == "\n" and c != "`"):
                 j += 2 if text[j] == "\\" else 1
@@ -167,7 +185,8 @@ class FileAnalysis:
         self.code = _mask(text, lang, strings=False)     # sin comentarios
         self.struct = _mask(text, lang, strings=True)    # sin comentarios ni contenido de strings
         self.line_starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
-        self.ifs = self._python_ifs() if lang == "python" else self._brace_ifs()
+        self.ifs = (self._python_ifs() if lang == "python" else self._go_ifs() if lang == "go"
+                    else self._brace_ifs())
 
     def pos(self, line: int) -> int:
         return self.line_starts[max(0, min(line - 1, len(self.line_starts) - 1))]
@@ -261,7 +280,41 @@ class FileAnalysis:
                 k += 1
             if re.match(r"else\b(?!\s*if\b)", s[k:k + 12]):
                 els = self._stmt_range(k + 4)
-            out.append(IfStmt(m.start(), cond, then, els, self.parent_block(m.start())))
+            out.append(IfStmt(m.start(), cond, "", then, els, self.parent_block(m.start())))
+        return out
+
+    def _go_ifs(self) -> list[IfStmt]:
+        """if [inicio;] condición { … } [else { … }]  (Go no usa paréntesis)."""
+        out = []
+        s = self.struct
+        for m in re.finditer(r"\bif\s+", s):
+            depth, j = 0, m.end()
+            while j < len(s):
+                c = s[j]
+                if c in "([":
+                    depth += 1
+                elif c in ")]":
+                    depth -= 1
+                elif c == "{" and depth == 0:
+                    break
+                elif c == "\n" and depth == 0:
+                    j = -1
+                    break
+                j += 1
+            if j <= 0 or j >= len(s):
+                continue
+            head = self.code[m.end():j]
+            parts = _split_top(head, (";",))
+            init, cond = (parts[0], parts[-1]) if len(parts) > 1 else ("", head)
+            then = (j, _match(s, j, "{", "}"))
+            els = None
+            k = then[1] + 1
+            while k < len(s) and s[k] in " \t":
+                k += 1
+            if re.match(r"else\s*\{", s[k:k + 12]):
+                b = s.find("{", k)
+                els = (b, _match(s, b, "{", "}"))
+            out.append(IfStmt(m.start(), cond, init, then, els, self.parent_block(m.start())))
         return out
 
     def _python_ifs(self) -> list[IfStmt]:
@@ -297,7 +350,7 @@ class FileAnalysis:
                     re.match(r"\s*else\s*:", s[self.pos(nxt):self.pos(nxt + 1)]):
                 e_end = self._py_block_end(nxt, indent)
                 els = (self.pos(nxt + 1), self.pos(e_end + 1) - 1)
-            out.append(IfStmt(m.start(), cond, then, els, self._py_parent(m.start() + indent)))
+            out.append(IfStmt(m.start(), cond, "", then, els, self._py_parent(m.start() + indent)))
         return out
 
     def terminates(self, block: tuple[int, int]) -> bool:
@@ -338,10 +391,14 @@ class FileAnalysis:
             for m in re.finditer(r"\b[fF][rR]?(['\"])(.*?)(?<!\\)\1", e):
                 keep += re.findall(r"\{([^{}]*)\}", m.group(2))
             e = re.sub(r"[rbuRBUfF]{0,2}(['\"])(?:[^'\"\\]|\\.)*?\1", "''", e) + " " + " ".join(keep)
-        else:
+        elif self.lang == "javascript":
             keep = re.findall(r"\$\{([^}]*)\}", e)
             e = re.sub(r"(['\"`])(?:[^\\]|\\.)*?\1", "''", e) + " " + " ".join(keep)
+        else:
+            e = re.sub(r"(['\"`])(?:[^\\]|\\.)*?\1", "''", e)
         ps, direct = [], False
+        if self.lang in DIRECT_REQUEST and DIRECT_REQUEST[self.lang].search(e):
+            direct = True
         for m in re.finditer(r"(?<![\w.$])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*|\[\s*(?:'[^']*'|\"[^\"]*\"|\d+)\s*\])*)(\s*\()?", e):
             p = re.sub(r"\s+", "", m.group(1))
             root = re.split(r"[.\[]", p)[0]
@@ -362,13 +419,17 @@ class FileAnalysis:
             rx = re.compile(rf"{re.escape(root)}(?:\s*\[[^\]]*\])*\s*(\.=|\+=|=)(?![=>])")
         elif self.lang == "python":
             rx = re.compile(rf"(?m)^[ \t]*{re.escape(root)}\s*(\+=|=)(?!=)")
+        elif self.lang == "go":
+            rx = re.compile(rf"(?<![\w.]){re.escape(root)}(?:\s*,\s*\w+)*\s*(\+=|:=|=)(?!=)|"
+                            rf"(?<![\w.])\w+\s*,\s*{re.escape(root)}\s*(:=|=)(?!=)")
         else:
             rx = re.compile(rf"(?:\b(?:const|let|var)\s+)?(?<![\w.$]){re.escape(root)}\s*(\+=|=)(?![=>])")
         out = []
         for m in rx.finditer(self.code, 0, before):
             end = self._stmt_end(m.end())
             rhs = self.code[m.end():end]
-            if m.group(1) in (".=", "+="):
+            op = m.group(1) or (m.group(2) if m.lastindex and m.lastindex >= 2 else "")
+            if op in (".=", "+="):
                 rhs = root + " . " + rhs
             out.append((m.start(), rhs))
         return out
@@ -384,7 +445,7 @@ class FileAnalysis:
                 depth -= 1
                 if depth < 0:
                     return k
-            elif depth == 0 and (c == ";" or (c == "\n" and self.lang == "python")):
+            elif depth == 0 and (c == ";" or (c == "\n" and self.lang in ("python", "go"))):
                 return k
             k += 1
         return k
@@ -392,10 +453,44 @@ class FileAnalysis:
 
 # ----------------------------------------------------------------------------- condiciones
 
-def _atom_validates(atom: str, lang: str, fa: FileAnalysis) -> tuple[bool, list[str]]:
+def _go_err_origin(name: str, st: "IfStmt | None", fa: FileAnalysis) -> list[str]:
+    """Go: camino validado por la función que asignó `name` (err u ok) en el inicio del if o justo antes."""
+    srcs = []
+    if st is not None and st.init:
+        srcs.append(st.init)
+    if st is not None:
+        cands = fa.assignments(name, st.pos)
+        if cands:
+            pos, rhs = cands[-1]
+            srcs.append(fa.code[pos:pos + len(name) + 60] + rhs)
+    for src in srcs:
+        if not re.search(rf"(?<![\w.]){re.escape(name)}\b[^=]*:?=", src):
+            continue
+        m = GO_PARSERS.search(src)
+        if m and name != "ok":
+            return _norm_arg(m.group(1), "go", fa)
+        mm = re.search(r"=\s*(\w+)\[([\w.]+)\]\s*$", src.strip())     # _, ok := permitidos[x]
+        if mm and name == "ok" and _go_literal(mm.group(1), fa):
+            return _norm_arg(mm.group(2), "go", fa)
+    return []
+
+
+def _go_literal(name: str, fa: FileAnalysis) -> bool:
+    """¿La variable es una lista o un mapa literal del código (no viene de la petición)?"""
+    return bool(re.search(rf"(?<![\w.]){re.escape(name)}\s*(?:=|:=)\s*(?:\[\]\w+|map\[\w+\]\w+)\s*\{{", fa.code))
+
+
+def _atom_validates(atom: str, lang: str, fa: FileAnalysis, st: "IfStmt | None" = None) -> tuple[bool, list[str]]:
     """(¿negada?, caminos que valida un átomo de la condición)."""
     a = _strip_parens(atom)
     neg = False
+    if lang == "go":
+        m = re.fullmatch(r"(\w+)\s*(!=|==)\s*nil", a)
+        if m:                                   # err != nil  → verdadero cuando NO es válido
+            return m.group(2) == "!=", _go_err_origin(m.group(1), st, fa)
+        m = re.fullmatch(r"(!?)\s*ok", a)
+        if m:
+            return bool(m.group(1)), _go_err_origin("ok", st, fa)
     while True:
         if lang == "python" and a.startswith("not "):
             neg, a = not neg, _strip_parens(a[4:])
@@ -442,7 +537,8 @@ def _norm_arg(arg: str, lang: str, fa: FileAnalysis) -> list[str]:
         else:
             a = re.sub(r"\.(trim|toLowerCase|toUpperCase)\(\)$", "", a)
             c = _call(a)
-            if c and c[0] in ("Number", "String") and c[1]:
+            if c and c[0] in ("Number", "String", "String.valueOf", "strings.TrimSpace", "strings.ToLower",
+                              "strings.ToUpper") and c[1]:
                 a = c[1][0]
                 continue
         break
@@ -477,6 +573,10 @@ def _validated_by(a: str, lang: str, fa: FileAnalysis) -> list[str]:
         m = re.fullmatch(r"/(.+)/([gimsuy]*)\.test\((.+)\)", a, re.S)
         if m and "m" not in m.group(2) and _anchored(m.group(1)):
             return _norm_arg(m.group(3), lang, fa)
+    if lang == "java":                                   # PATRON.matcher(x).matches()
+        m = re.fullmatch(r"([A-Za-z_]\w*)\.matcher\((.+)\)\.matches\(\)", a, re.S)
+        if m:
+            return _java_validated_by(f"{m.group(1)}.matcher({m.group(2)}).matches", [], fa)
     c = _call(a)
     if not c:
         return []
@@ -510,6 +610,10 @@ def _validated_by(a: str, lang: str, fa: FileAnalysis) -> list[str]:
         if meth and meth.group(2) == "fullmatch" and len(args) == 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*", meth.group(1)):
             return _norm_arg(args[0], lang, fa)
         return []
+    if lang == "java":
+        return _java_validated_by(name, args, fa)
+    if lang == "go":
+        return _go_validated_by(name, args, fa)
     # javascript
     if name in JS_FUNCS and args:
         return _norm_arg(args[0], lang, fa)
@@ -519,7 +623,73 @@ def _validated_by(a: str, lang: str, fa: FileAnalysis) -> list[str]:
     return []
 
 
-def _positives(cond: str, lang: str, fa: FileAnalysis) -> list[str]:
+def _java_string(lit: str) -> str | None:
+    m = re.fullmatch(r'\s*"((?:[^"\\]|\\.)*)"\s*', lit)
+    return m.group(1).replace("\\\\", "\\") if m else None
+
+
+def _java_validated_by(name: str, args: list[str], fa: FileAnalysis) -> list[str]:
+    if name in JAVA_FUNCS and args:
+        return _norm_arg(args[0], "java", fa)
+    meth = re.fullmatch(r"(.+)\.(\w+)", name)
+    if meth and meth.group(2) == "matches" and len(args) == 1:
+        rx = _java_string(args[0])
+        target = meth.group(1)
+        if rx is not None and _anchored("^" + rx + "$"):          # String.matches exige calce completo
+            return _norm_arg(target, "java", fa)
+    if meth and meth.group(2) == "matches" and not args:           # PATRON.matcher(x).matches()
+        mm = re.fullmatch(r"([A-Za-z_]\w*)\.matcher\((.+)\)", meth.group(1))
+        if mm:
+            comp = re.search(rf"\b{re.escape(mm.group(1))}\s*=\s*Pattern\.compile\(\s*(\"(?:[^\"\\]|\\.)*\")", fa.code)
+            rx = _java_string(comp.group(1)) if comp else None
+            if rx is not None and _anchored("^" + rx + "$"):
+                return _norm_arg(mm.group(2), "java", fa)
+    if name == "Pattern.matches" and len(args) == 2:
+        rx = _java_string(args[0])
+        if rx is not None and _anchored("^" + rx + "$"):
+            return _norm_arg(args[1], "java", fa)
+    if meth and meth.group(2) in ("contains", "containsKey") and len(args) == 1:
+        col = meth.group(1).strip()
+        if re.fullmatch(r"[A-Z][A-Z0-9_]*|(?:Set|List|Map)\.of\(.*\)|Arrays\.asList\(.*\)", col, re.S):
+            return _norm_arg(args[0], "java", fa)
+    if meth and meth.group(2) == "allMatch" and args and re.fullmatch(r"\s*Character::is(Digit|LetterOrDigit|Letter)\s*",
+                                                                        args[0]):
+        mm = re.fullmatch(r"(.+)\.chars\(\)", meth.group(1))
+        if mm:
+            return _norm_arg(mm.group(1), "java", fa)
+    return []
+
+
+def _go_regex(lit: str) -> str | None:
+    m = re.fullmatch(r'\s*`([^`]*)`\s*', lit) or re.fullmatch(r'\s*"((?:[^"\\]|\\.)*)"\s*', lit)
+    if not m:
+        return None
+    return m.group(1) if lit.strip().startswith("`") else m.group(1).replace("\\\\", "\\")
+
+
+def _go_validated_by(name: str, args: list[str], fa: FileAnalysis) -> list[str]:
+    meth = re.fullmatch(r"(.+)\.(MatchString|Match)", name)
+    if meth and len(args) == 1:
+        target = meth.group(1).strip()
+        inline = re.fullmatch(r"regexp\.MustCompile\((.+)\)", target, re.S)
+        lit = inline.group(1) if inline else None
+        if lit is None and re.fullmatch(r"\w+", target):
+            comp = re.search(rf"\b{re.escape(target)}\s*:?=\s*regexp\.MustCompile\(\s*(`[^`]*`|\"(?:[^\"\\]|\\.)*\")", fa.code)
+            lit = comp.group(1) if comp else None
+        rx = _go_regex(lit) if lit else None
+        if rx is not None and _anchored(rx):
+            return _norm_arg(args[0], "go", fa)
+    if name == "regexp.MatchString" and len(args) == 2:
+        rx = _go_regex(args[0])
+        if rx is not None and _anchored(rx):
+            return _norm_arg(args[1], "go", fa)
+    if name in ("slices.Contains", "slices.Index") and len(args) == 2 and re.fullmatch(r"\w+", args[0].strip()) \
+            and _go_literal(args[0].strip(), fa):
+        return _norm_arg(args[1], "go", fa)
+    return []
+
+
+def _positives(cond: str, lang: str, fa: FileAnalysis, st: "IfStmt | None" = None) -> list[str]:
     """Caminos garantizados válidos cuando la condición es verdadera (solo conjunciones)."""
     cond = _strip_parens(cond)
     ors = ("||", " or ") if lang == "python" else ("||", " or ")
@@ -527,20 +697,20 @@ def _positives(cond: str, lang: str, fa: FileAnalysis) -> list[str]:
         return []
     out = []
     for atom in _split_top(cond, ("&&", " and ")):
-        neg, ps = _atom_validates(atom, lang, fa)
+        neg, ps = _atom_validates(atom, lang, fa, st)
         if not neg:
             out += ps
     return out
 
 
-def _negatives(cond: str, lang: str, fa: FileAnalysis) -> list[str]:
+def _negatives(cond: str, lang: str, fa: FileAnalysis, st: "IfStmt | None" = None) -> list[str]:
     """Caminos garantizados válidos cuando la condición es FALSA (disyunción de negaciones)."""
     cond = _strip_parens(cond)
     if len(_split_top(cond, ("&&", " and "))) > 1:
         return []
     out = []
     for atom in _split_top(cond, ("||", " or ")):
-        neg, ps = _atom_validates(atom, lang, fa)
+        neg, ps = _atom_validates(atom, lang, fa, st)
         if neg:
             out += ps
     return out
@@ -594,13 +764,14 @@ class Checker:
             ev = None
             line = fa.line_of(st.pos)
             cond = re.sub(r"\s+", " ", st.cond.strip())
-            shown = f"if {cond}:" if fa.lang == "python" else f"if ({cond})"
-            if _inside(at, st.then) and path in _positives(st.cond, fa.lang, fa):
+            head = (st.init.strip() + "; " if st.init.strip() else "") + cond
+            shown = f"if {cond}:" if fa.lang == "python" else f"if {head} {{…}}" if fa.lang == "go" else f"if ({cond})"
+            if _inside(at, st.then) and path in _positives(st.cond, fa.lang, fa, st):
                 ev = (st.pos, f"{shown} en la línea {line}")
-            elif _inside(at, st.els) and path in _negatives(st.cond, fa.lang, fa):
+            elif _inside(at, st.els) and path in _negatives(st.cond, fa.lang, fa, st):
                 ev = (st.pos, f"else de {shown} en la línea {line}")
             elif st.then[1] < at and _inside(at, st.parent) and fa.terminates(st.then) \
-                    and path in _negatives(st.cond, fa.lang, fa):
+                    and path in _negatives(st.cond, fa.lang, fa, st):
                 ev = (st.then[1], f"guardia {shown} que corta la ejecución, línea {line}")
             if ev and (best is None or ev[0] > best[0]):
                 best = ev
@@ -622,7 +793,8 @@ def _sink_text(fa: FileAnalysis, f: Finding) -> tuple[str, int]:
     b = fa.pos(max(f.location.end_line, f.location.start_line) + 1)
     seg = fa.code[a:b]
     # no cuenta la variable que recibe el resultado: $salida = shell_exec(...)
-    m = re.match(r"\s*(?:(?:const|let|var)\s+)?[\w$]+(?:\[[^\]]*\]|->\w+|\.\w+)*\s*(?<![=!<>])=(?![=>])", seg)
+    m = re.match(r"\s*(?:(?:const|let|var|final)\s+)?(?:[\w$.]+(?:<[^=;()]*>)?(?:\[\])*\s+(?=[\w$]+\s*=[^=]))?"
+                 r"[\w$]+(?:\[[^\]]*\]|->\w+|\.\w+)*(?:\s*,\s*[\w$]+)*\s*:?(?<![=!<>])=(?![=>])", seg)
     if m:
         seg = seg[m.end():]
     return seg, a + (m.end() if m else 0)

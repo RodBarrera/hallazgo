@@ -44,10 +44,10 @@ flowchart LR
 
 ## Características
 
-- **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP y JavaScript/TypeScript, etiquetadas con CWE.
+- **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP, JavaScript/TypeScript, Go y Java, etiquetadas con CWE.
 - **Reconoce validaciones:** descarta los flujos en los que el código valida la entrada antes de usarla (`is_numeric`, listas permitidas, `class_exists`, expresiones regulares ancladas, guardias con `exit` o `return`) y los deja a la vista con `hallazgo hallazgos --validados`, con la línea de la validación.
 - **Alcanzabilidad:** cada candidato indica si se llega a él desde una entrada pública sin iniciar sesión, solo con sesión, o desde ninguna entrada reconocida. Reconoce archivos PHP, rutas de Flask, FastAPI, Django, Express y controladores de Odoo, y la autenticación por decoradores, middleware, llamadas de verificación y el firewall de GLPI. Muestra el camino, por ejemplo `GET /indirecto → procesar → aquí`, y lo usa para sugerir el vector CVSS.
-- **Análisis entre archivos:** sigue la entrada del usuario a través de `include`/`require` en PHP y hasta funciones peligrosas definidas en otro archivo (PHP, Python y JavaScript), incluso cadenas de dos funciones. Cada hallazgo indica dónde se lee la entrada y por qué función pasa.
+- **Análisis entre archivos:** sigue la entrada del usuario a través de `include`/`require` en PHP y hasta funciones peligrosas definidas en otro archivo (PHP, Python, JavaScript, Go y Java), incluso cadenas de dos funciones. Cada hallazgo indica dónde se lee la entrada y por qué función pasa.
 - **Dependencias (SCA):** consulta [OSV.dev](https://osv.dev) para lockfiles de PyPI, npm y Packagist.
 - **Secretos expuestos:** llaves de AWS, tokens de GitHub y Slack, y llaves privadas. El valor siempre se muestra enmascarado.
 - **Cruce con CVE ya publicados del proyecto:** consulta GitHub Security Advisories, OSV.dev y NVD, encuentra en el historial de git el commit que corrigió cada aviso, revisa qué archivos cambió y separa los resultados en dos cuadros, *posiblemente ya conocidos* y *sin antecedentes*, para que no reportes algo que ya existe.
@@ -145,16 +145,19 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
 | --- | --- | --- | --- |
-| Apps de prueba del proyecto | Python, PHP, JS | 28 | 100 % de las fallas plantadas detectadas (22 en un archivo y 6 entre archivos), 0 falsos positivos en código seguro. Alcance: 21 de 21 casos correctos en 6 frameworks. Validaciones: 15 de 15 casos seguros descartados y 27 de 27 vulnerables detectados |
+| Apps de prueba del proyecto | Python, PHP, JS, Go, Java | 56 | 100 % de las fallas plantadas detectadas (46 en un archivo y 10 entre archivos), 0 falsos positivos en los 35 casos seguros. Alcance: 32 de 32 casos correctos en 9 frameworks. Validaciones: 23 de 23 casos seguros descartados y 35 de 35 vulnerables detectados |
 | [GLPI](https://github.com/glpi-project/glpi) (v0.6) | PHP | 139 | Bajó de 150: el `class_exists` de `ajax/cable.php` se reconoce como validación y varias conversiones `(int)` como sanitizadores. Alcance: 97 con login, 1 público (`front/css.php`) y 41 sin entrada reconocida; el firewall de GLPI 11 exige sesión por defecto. Escaneo de unos 5 minutos |
 | [DVWA](https://github.com/digininja/DVWA) (v0.6) | PHP | 32 | Bajó de 34: ya no marca `exec/impossible.php`, que valida cada octeto con `is_numeric`. Ningún candidato en los archivos `impossible.php`. Alcance: 31 con login y 1 público (`instructions.php`) |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
 | [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
+| [GoVWA](https://github.com/0c34/govwa) (v0.7) | Go | 6 | Todos reales: la inyección SQL de `sqli2` (la consulta está en otro archivo) y los 5 XSS con `template.HTML`. Alcance: los 6 detrás de `mw.AuthCheck` |
+| [java-sec-code](https://github.com/JoyChou93/java-sec-code) (v0.7) | Java | 70 | Comandos, SpEL, deserialización (Shiro, SnakeYAML, ObjectInputStream), JDBC, MyBatis `${}`, SSRF, XXE y redirecciones. Alcance: 61 detrás de Spring Security (`anyRequest().authenticated()`). Falsos positivos conocidos: las variantes "sec" que validan con funciones propias (`SecurityUtil.pathFilter`) o evalúan SpEL con `SimpleEvaluationContext` |
+| [OWASP WebGoat](https://github.com/WebGoat/WebGoat) (v0.7) | Java | 90 | 27 de código (inyección SQL de las lecciones, SSRF, recorrido de directorios, XXE, deserialización); el resto son secretos de ejemplo de las lecciones |
 | [PyGoat](https://github.com/adeyosemanputra/pygoat) | Python | 29 | La mayoría son `debug=True`, que se marcan como informativos |
 
 **Limitaciones conocidas:**
 
-- El análisis entre archivos (v0.4) busca las funciones por nombre: descarta las que tienen el mismo nombre en varias clases, así que no sigue llamadas a métodos polimórficos. En Python y JavaScript no sigue variables globales compartidas entre módulos.
+- El análisis entre archivos (v0.4) busca las funciones por nombre: descarta las que tienen el mismo nombre en varias clases, así que no sigue llamadas a métodos polimórficos. En Python y JavaScript no sigue variables globales compartidas entre módulos. En Go no sigue funciones registradas en tablas y llamadas de forma dinámica (como hace go-test-bench).
 - El reconocimiento de validaciones mira la función donde está la operación peligrosa: no reconoce validaciones hechas en otra función ni en un validador propio del proyecto (por ejemplo, `$this->validarId($id)`). Una validación que el código hace mal (como `in_array` sin `true` en PHP 7) se toma como válida; revisa la lista con `hallazgo hallazgos --validados`.
 - El alcance es una pista, no una prueba. `pública` significa que no se encontró ninguna verificación de sesión, no que se haya comprobado el acceso; revísalo en tu despliegue local antes de reportar. `sin entrada` significa que no se encontró cómo se llega, no que el código sea inalcanzable (por ejemplo, métodos que se llaman de forma dinámica o rutas definidas fuera del código).
 - El análisis entre archivos hace el escaneo varias veces más lento en proyectos grandes; se desactiva con `--sin-entre-archivos`.
@@ -170,7 +173,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Análisis entre archivos: `include` de PHP y funciones peligrosas en otro archivo (v0.4)
 - [x] Alcanzabilidad desde entradas públicas: rutas HTTP, controladores y autenticación (v0.5)
 - [x] Reconocer validaciones (`is_numeric`, `class_exists`, listas permitidas, guardias) para bajar los falsos positivos (v0.6)
-- [ ] Reglas para Go y Java
+- [x] Reglas para Go y Java, con análisis entre archivos, alcance (gin, net/http, Spring Security) y validaciones (v0.7)
 - [ ] Reglas de IaC: Dockerfile, Kubernetes
 - [ ] Interfaz de triage con Textual
 - [ ] Publicación en PyPI
@@ -206,9 +209,9 @@ in source code and turns every human-confirmed finding into a coordinated disclo
 a maintainer report (ISO/IEC 29147 style, Spanish or English), a CVE JSON 5.1 draft for the CNA,
 SARIF output for CI, and a disclosure tracker with a 90-day deadline and follow-up reminders.
 
-It follows user input across files (PHP includes and functions defined elsewhere) and tells you, for each
+Rules cover Python, PHP, JavaScript/TypeScript, Go and Java. It follows user input across files (PHP includes and functions defined elsewhere) and tells you, for each
 finding, whether it is reachable from a public HTTP entry point without logging in (Flask, FastAPI, Django,
-Express, Odoo and plain PHP pages), so the most exposed issues come first. Flows where the code validates the input first (`is_numeric`,
+Express, Odoo, plain PHP pages, Go routers and Spring), so the most exposed issues come first. Flows where the code validates the input first (`is_numeric`,
 allow-lists, anchored regexes, early-exit guards) are set aside and listed with the evidence.
 
 ```bash

@@ -24,7 +24,8 @@ from .detectors.interfile import FUNC_RX, SKIP_DIRS, _include_pattern, _resolve
 from .models import Finding, Reach
 
 LANG_EXT = {".php": "php", ".inc": "php", ".phtml": "php", ".py": "python",
-            ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "javascript"}
+            ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".ts": "javascript",
+            ".go": "go", ".java": "java"}
 PHP_LIB_DIRS = {"src", "lib", "libs", "vendor", "inc", "includes", "include", "classes", "class", "tests", "test",
                 "templates", "template", "node_modules", "migrations", "install", "locale", "locales", "config",
                 "bin", "cli", "scripts", "tools"}     # scripts de consola: no se abren por HTTP
@@ -56,6 +57,19 @@ KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "arra
             "print", "elif", "and", "or", "not", "def", "class", "new", "list", "dict", "set", "str", "int",
             "len", "super", "self", "this", "require", "include", "typeof", "await", "async"}
 CALL_RX = re.compile(r"\b([A-Za-z_$][\w$]*)\s*\(")
+
+# --- Go
+GO_ROUTE_RX = re.compile(r"\b(\w+)\.(HandleFunc|Handle|GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|Any|Get|Post|Put|"
+                         r"Delete|Patch|Head|Options|Match)\(\s*\"((?:[A-Z]+\s+)?/[^\"]*)\"\s*,")
+GO_AUTH_RX = re.compile(r"auth|login|logged|session|jwt|bearer|guard|admin|role|permission|protect|verif|"
+                        r"require(d)?user|apikey|api_key", re.I)
+# --- Java
+JAVA_MAPPING_RX = re.compile(r"@(Get|Post|Put|Delete|Patch|Request)Mapping\b(?:\s*\((.*?)\))?", re.S)
+JAVA_JAXRS_RX = re.compile(r"@(GET|POST|PUT|DELETE|PATCH|HEAD)\b")
+JAVA_PATH_RX = re.compile(r"@Path\s*\(\s*(?:value\s*=\s*)?\"([^\"]*)\"")
+JAVA_AUTH_ANN_RX = re.compile(r"@(PreAuthorize|PostAuthorize|Secured|RolesAllowed|PermitAll|DenyAll)\b(?:\s*\((.*?)\)\s*$)?",
+                              re.S | re.M)
+JAVA_SERVLET_AUTH_RX = re.compile(r"\.(getUserPrincipal|getRemoteUser|isUserInRole|authenticate)\s*\(")
 
 
 @dataclass
@@ -195,6 +209,80 @@ class CentralAuth:
         return AUTH, self.evidence
 
 
+def _ant_to_regex(pattern: str) -> re.Pattern:
+    """Patrón de rutas de Spring (/api/**, /user/*, /item/{id}) → expresión regular."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("/**", i):
+            out += "(?:/.*)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif pattern[i] == "*":
+            out += "[^/]*"
+            i += 1
+        elif pattern[i] == "{":
+            j = pattern.find("}", i)
+            out += "[^/]+"
+            i = j + 1 if j != -1 else len(pattern)
+        else:
+            out += re.escape(pattern[i])
+            i += 1
+    return re.compile(out + "/?$")
+
+
+@dataclass
+class SpringSecurity:
+    """Reglas de acceso de Spring Security (anyRequest().authenticated(), requestMatchers(...).permitAll())."""
+
+    default: str                    # publica | autenticada
+    public: list[str]               # patrones permitAll
+    evidence: str
+    dynamic: bool = False           # hay rutas públicas que vienen de la configuración (variables)
+
+    def strategy(self, path: str) -> tuple[str, str]:
+        for pat in self.public:
+            if _ant_to_regex(pat).match(path):
+                return PUBLIC, f"Spring Security: {pat} con permitAll()"
+        ev = self.evidence
+        if self.default == AUTH and self.dynamic:
+            ev += " (hay rutas públicas definidas fuera del código: revisa la configuración)"
+        return self.default, ev
+
+
+def _spring_security(texts: dict[str, str], root: Path) -> SpringSecurity | None:
+    public, default, ev, dynamic = [], None, "", False
+    for rel, t in texts.items():
+        if not rel.endswith(".java") or "anyRequest" not in t and "Matchers" not in t:
+            continue
+        for m in re.finditer(r"\.(?:antMatchers|requestMatchers|mvcMatchers|regexMatchers|pathMatchers|securityMatchers)"
+                             r"\s*\(([^;]*?)\)\s*\.permitAll\(\)", t, re.S):
+            lits = re.findall(r"\"([^\"]*)\"", m.group(1))
+            public += [x for x in lits if x.startswith("/")]
+            if re.search(r"(?<![\"\w.])[a-z_]\w*(?![\w\"(])", re.sub(r"\"[^\"]*\"|HttpMethod\.\w+", "", m.group(1))):
+                dynamic = True
+        for m in re.finditer(r"\.ignoring\(\)\s*\.\w*Matchers\s*\(([^;]*?)\)", t, re.S):
+            public += [x for x in re.findall(r"\"([^\"]*)\"", m.group(1)) if x.startswith("/")]
+        m = re.search(r"anyRequest\(\)\s*\.\s*(authenticated|fullyAuthenticated|hasRole|hasAnyRole|hasAuthority|"
+                      r"hasAnyAuthority|access|permitAll|denyAll)\b", t)
+        if m:
+            default = PUBLIC if m.group(1) == "permitAll" else AUTH
+            ev = f"Spring Security: anyRequest().{m.group(1)}() en {rel}"
+    if default is None:
+        build = ""
+        for name in ("pom.xml", "build.gradle", "build.gradle.kts"):
+            try:
+                build += (root / name).read_text(errors="replace")
+            except OSError:
+                pass
+        if "spring-boot-starter-security" in build:
+            default, ev = AUTH, "Spring Security sin configuración propia: exige sesión en todas las rutas"
+    if default is None:
+        return None
+    return SpringSecurity(default, sorted(set(public)), ev, dynamic)
+
+
 def _central_auth(texts: dict[str, str]) -> CentralAuth | None:
     """GLPI ≥ 11: src/Glpi/Http/Firewall.php exige sesión a todo script heredado salvo una lista explícita."""
     for rel, t in texts.items():
@@ -232,6 +320,7 @@ class ProjectIndex:
                 self.by_name.setdefault((f.lang, f.name), []).append(f)
         self.entries: list[Entry] = []
         self.central = _central_auth(self.texts)
+        self.spring = _spring_security(self.texts, self.root)
         self.includers = self._include_graph()
         self._find_entries()
 
@@ -254,6 +343,10 @@ class ProjectIndex:
                 self._php_entry(rel, text)
             elif lang == "python":
                 self._python_entries(rel, text)
+            elif lang == "go":
+                self._go_entries(rel, text)
+            elif lang == "java":
+                self._java_entries(rel, text)
             else:
                 self._express_entries(rel, text)
         for rel, text in self.texts.items():
@@ -281,7 +374,6 @@ class ProjectIndex:
         self.entries.append(Entry(label=rel, auth=auth, evidence=ev, file=rel, php_toplevel=True))
 
     def _python_entries(self, rel: str, text: str) -> None:
-        lines = text.splitlines()
         for f in self.funcs[rel]:
             decos = [d for d in f.decorators if not d.startswith("firma: ")]
             sig = next((d[7:] for d in f.decorators if d.startswith("firma: ")), "")
@@ -370,6 +462,147 @@ class ProjectIndex:
                 if re.fullmatch(r"[A-Za-z_$][\w$]*", name):
                     self.entries.append(Entry(label=label, auth=auth, evidence=ev, file=rel, funcs=[name]))
 
+    # ------------------------------------------------------------- Go
+    def _go_entries(self, rel: str, text: str) -> None:
+        # routers con middleware de autenticación: r.Use(Auth()), admin := r.Group("/admin", Auth())
+        auth_vars: dict[str, str] = {}
+        prefixes: dict[str, str] = {}
+
+        def auth_arg(args_text: str) -> str | None:
+            return next((a.strip().split("(")[0] for a in _split_args(args_text)
+                         if GO_AUTH_RX.search(a) and not a.strip().startswith(('"', '`'))), None)
+
+        for m in re.finditer(r"\b(\w+)\.Use\(", text):
+            close = _paren_end(text, m.end() - 1)
+            hit = auth_arg(text[m.end():close])
+            if hit:
+                auth_vars[m.group(1)] = hit
+        for m in re.finditer(r"\b(\w+)\s*:?=\s*(\w+)\.(?:Group|Route|PathPrefix)\(", text):
+            close = _paren_end(text, m.end() - 1)
+            inner = text[m.end():close]
+            lit = re.match(r"\s*\"([^\"]*)\"", inner)
+            prefixes[m.group(1)] = prefixes.get(m.group(2), "") + (lit.group(1) if lit else "")
+            hit = auth_arg(inner)
+            if hit:
+                auth_vars[m.group(1)] = hit
+            elif m.group(2) in auth_vars:
+                auth_vars[m.group(1)] = auth_vars[m.group(2)]
+        for m in GO_ROUTE_RX.finditer(text):
+            router, verb, path = m.group(1), m.group(2).upper(), m.group(3)
+            if router in ("http",) and verb in ("GET", "POST", "HEAD") and m.group(2) != m.group(2).upper():
+                continue                       # http.Get("…") es un cliente, no una ruta
+            open_paren = text.find("(", m.start(2))
+            close = _paren_end(text, open_paren)
+            args = _split_args(text[open_paren + 1:close])[1:]
+            if not args:
+                continue
+            mp = re.match(r"([A-Z]+)\s+(/.*)", path)
+            if mp:
+                verb, path = mp.group(1), mp.group(2)
+            elif verb in ("HANDLEFUNC", "HANDLE", "ANY", "MATCH"):
+                verb = "*"
+            # el manejador: una función literal, o el identificador más interno de los middleware que lo envuelven
+            handler, wrappers = None, []
+            for a in args:
+                a = a.strip()
+                if re.match(r"func\s*\(", a):
+                    handler = a
+                    break
+            if handler is None:
+                for a in reversed(args):
+                    a = a.strip()
+                    while True:
+                        mc = re.match(r"([\w.]+)\s*\((.*)\)$", a, re.S)
+                        if not mc:
+                            break
+                        inner = _split_args(mc.group(2))
+                        wrappers.append(mc.group(1))
+                        if not inner:
+                            break
+                        a = inner[-1].strip()
+                    if re.fullmatch(r"[\w.&]+", a):
+                        handler = a
+                        break
+                wrappers += [x.strip() for x in args if x.strip() != handler]
+            if not handler:
+                continue
+            mw = next((w for w in wrappers if GO_AUTH_RX.search(w)), None)
+            if mw:
+                auth, ev = AUTH, f"middleware {mw.split('(')[0]}"
+            elif router in auth_vars:
+                auth, ev = AUTH, f"middleware del router {router}: {auth_vars[router]}"
+            else:
+                auth, ev = PUBLIC, "sin middleware de autenticación"
+            label = f"{verb} {prefixes.get(router, '')}{path} ({rel}:{_line_of(text, m.start())})"
+            if handler.startswith("func"):
+                start = text.find(handler[:20], open_paren)
+                self.entries.append(Entry(label=label, auth=auth, evidence=ev, file=rel,
+                                          region=(_line_of(text, start), _line_of(text, close))))
+            else:
+                name = handler.split(".")[-1].lstrip("&")
+                self.entries.append(Entry(label=label, auth=auth, evidence=ev, file=rel, funcs=[name]))
+
+    # ------------------------------------------------------------- Java
+    def _java_entries(self, rel: str, text: str) -> None:
+        lines = text.splitlines()
+        classes = []
+        for m in re.finditer(r"\b(?:class|interface)\s+([A-Z][\w$]*)([^{;]*)\{", text):
+            end = _brace_end(text, m.end() - 1)
+            line = _line_of(text, m.start())
+            classes.append((line, _line_of(text, end), m.group(1), m.group(2), _java_annotations(lines, line)))
+        for f in self.funcs[rel]:
+            cls = max((c for c in classes if c[0] <= f.start <= c[1]), key=lambda c: c[0], default=None)
+            if cls is None:
+                continue
+            ann = _java_annotations(lines, f.start)
+            cls_ann = cls[4]
+            label, path = None, None
+            mm = JAVA_MAPPING_RX.search(ann)
+            if mm and re.search(r"@(Rest)?Controller\b", cls_ann + ann) is not None or mm and "Mapping" in cls_ann:
+                verb = mm.group(1).upper()
+                if verb == "REQUEST":
+                    mv = re.search(r"RequestMethod\.(\w+)", mm.group(2) or "")
+                    verb = mv.group(1) if mv else "*"
+                prefix = JAVA_MAPPING_RX.search(cls_ann)
+                path = _join_paths(_first_literal(prefix.group(2) if prefix else ""), _first_literal(mm.group(2) or ""))
+                label = f"{verb} {path} ({rel}:{f.start})"
+            elif JAVA_JAXRS_RX.search(ann) and (JAVA_PATH_RX.search(ann) or JAVA_PATH_RX.search(cls_ann)):
+                pc, pm = JAVA_PATH_RX.search(cls_ann), JAVA_PATH_RX.search(ann)
+                path = _join_paths(pc.group(1) if pc else "", pm.group(1) if pm else "")
+                label = f"{JAVA_JAXRS_RX.search(ann).group(1)} {path} ({rel}:{f.start})"
+            elif f.name in ("doGet", "doPost", "doPut", "doDelete", "doPatch", "service") and \
+                    re.search(r"extends\s+(Http)?Servlet\b", cls[3]):
+                ws = re.search(r"@WebServlet\s*\((?:[^)]*?(?:value|urlPatterns)\s*=\s*\{?)?\s*\"([^\"]*)\"", cls_ann)
+                path = ws.group(1) if ws else f"/{cls[2]}"
+                verb = {"doGet": "GET", "doPost": "POST", "doPut": "PUT", "doDelete": "DELETE", "doPatch": "PATCH"}.get(f.name, "*")
+                label = f"{verb} {path} ({cls[2]}.{f.name}, {rel}:{f.start})"
+            elif f.name in ("doFilter", "doFilterInternal") and \
+                    re.search(r"(implements\s+[\w., ]*\bFilter\b|extends\s+(OncePerRequestFilter|GenericFilterBean|HttpFilter))",
+                              cls[3]):
+                label = f"filtro de cada petición ({cls[2]}.{f.name}, {rel}:{f.start})"
+                self.entries.append(Entry(label=label, auth=PUBLIC, file=rel, funcs=[f.name], region=(f.start, f.end),
+                                          evidence="filtro: se ejecuta en cada petición, posiblemente antes de la "
+                                                   "autenticación (revisa su orden)"))
+                continue
+            if not label:
+                continue
+            body = "\n".join(lines[f.start - 1:f.end])
+            aa = JAVA_AUTH_ANN_RX.search(ann) or JAVA_AUTH_ANN_RX.search(cls_ann)
+            if aa:
+                expr = aa.group(2) or ""
+                if aa.group(1) == "PermitAll" or "permitAll" in expr:
+                    auth, ev = PUBLIC, f"@{aa.group(1)}{'(' + expr.strip() + ')' if expr else ''}"
+                else:
+                    auth, ev = AUTH, f"@{aa.group(1)}{'(' + expr.strip()[:50] + ')' if expr else ''}"
+            elif JAVA_SERVLET_AUTH_RX.search(body):
+                auth, ev = AUTH, JAVA_SERVLET_AUTH_RX.search(body).group(1) + "() en el método"
+            elif self.spring:
+                auth, ev = self.spring.strategy(path or "/")
+            else:
+                auth, ev = PUBLIC, "sin anotación de seguridad ni configuración de Spring Security"
+            self.entries.append(Entry(label=label, auth=auth, evidence=ev, file=rel, funcs=[f.name],
+                                      region=(f.start, f.end)))
+
     # ------------------------------------------------------------- includes de PHP
     def _include_graph(self) -> dict[str, list[str]]:
         """archivo incluido → archivos que lo incluyen."""
@@ -388,6 +621,36 @@ class ProjectIndex:
                     if rel not in out.setdefault(c, []):
                         out[c].append(rel)
         return out
+
+
+def _java_annotations(lines: list[str], line: int) -> str:
+    """Texto de las anotaciones justo encima de la línea (1-based) de una declaración Java, y de la propia línea."""
+    out, k, depth = [lines[line - 1]], line - 2, 0
+    while k >= 0:
+        l = lines[k].strip()
+        depth += l.count(")") - l.count("(")
+        if l.startswith("@") or depth > 0 or (out and out[0].lstrip().startswith(("@", ")", "\"", ",")) and
+                                              l and not l.endswith((";", "{", "}"))):
+            out.insert(0, lines[k])
+            k -= 1
+            if depth <= 0 and l.startswith("@"):
+                depth = 0
+            continue
+        if not l or l.startswith(("//", "*", "/*")):
+            k -= 1
+            continue
+        break
+    return "\n".join(out)
+
+
+def _first_literal(s: str) -> str:
+    m = re.search(r"(?:value|path)\s*=\s*\{?\s*\"([^\"]*)\"", s) or re.search(r"^\s*\{?\s*\"([^\"]*)\"", s)
+    return m.group(1) if m else ""
+
+
+def _join_paths(a: str, b: str) -> str:
+    p = "/" + "/".join(x.strip("/") for x in (a, b) if x.strip("/"))
+    return p
 
 
 def _paren_end(text: str, i: int) -> int:

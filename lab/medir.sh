@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Escanea cada objetivo del laboratorio y muestra un resumen por proyecto y por CWE.
-# Uso: bash lab/medir.sh [--no-osv]      (desde ~/hallazgo-lab/trabajo)
+# Uso: bash <repositorio de hallazgo>/lab/medir.sh [--no-osv]      (desde ~/hallazgo-lab/trabajo)
 set -euo pipefail
 
 LAB_DIR="${LAB_DIR:-$HOME/hallazgo-lab}"

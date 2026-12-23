@@ -1,5 +1,13 @@
 # Cambios
 
+## Próxima versión
+
+- Documentación: la guía de Kali (`docs/GUIA_KALI.md`) quedó pensada para quienes usan Hallazgo: instala desde PyPI,
+  descarga las apps de prueba y el laboratorio con `git clone`, y ya no incluye los pasos para publicar el
+  proyecto, que solo sirven a quien lo mantiene (están en `docs/PUBLICAR.md` y `CONTRIBUTING.md`).
+  `lab/setup_lab.sh` instala Hallazgo desde PyPI solo si aún no está instalado.
+- El workflow `publicar` usa las versiones de las acciones de artefactos que corren con Node.js 24.
+
 ## 1.0.0 — 2026-12-23
 
 - **Publicado en PyPI**: `pipx install hallazgo` y `pipx upgrade hallazgo`.

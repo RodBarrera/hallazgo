@@ -18,14 +18,15 @@ Actualiza Kali antes de instalar: `sudo apt update && sudo apt full-upgrade -y`.
 
 ## 2. Instalar Hallazgo y los objetivos
 
-Copia la carpeta `hallazgo` a la VM (carpeta compartida de VMware, `scp` o un repo git) y ejecuta:
+Descarga el repositorio de Hallazgo, que trae los scripts del laboratorio y las apps de prueba, y ejecuta
+el script de preparación:
 
 ```bash
-cd ~/Documents/hallazgo
-bash lab/setup_lab.sh
+git clone --depth 1 https://github.com/RodBarrera/hallazgo.git ~/hallazgo-lab/hallazgo
+bash ~/hallazgo-lab/hallazgo/lab/setup_lab.sh
 ```
 
-El script instala Hallazgo con `pipx` y clona en `~/hallazgo-lab/objetivos`:
+El script instala Hallazgo con `pipx` (si aún no está instalado) y clona en `~/hallazgo-lab/objetivos`:
 
 | Objetivo | Lenguaje | Qué aporta |
 | --- | --- | --- |
@@ -33,17 +34,17 @@ El script instala Hallazgo con `pipx` y clona en `~/hallazgo-lab/objetivos`:
 | PyGoat | Python (Django) | Fallas OWASP en una app Django real |
 | NodeGoat | JavaScript (Express) | OWASP Top 10 en Node.js |
 | Juice Shop | TypeScript | App grande y moderna: prueba de rendimiento y de ruido |
-| fixtures-hallazgo | Python, PHP, JS | Fallas plantadas con su versión segura al lado |
+| fixtures-hallazgo | Python, PHP, JS, Go, Java, IaC | Fallas plantadas con su versión segura al lado |
 
 ## 3. Medir
 
 ```bash
 cd ~/hallazgo-lab/trabajo
-bash ~/Documents/hallazgo/lab/medir.sh
+bash ~/hallazgo-lab/hallazgo/lab/medir.sh
 ```
 
 Luego revisa los candidatos de un objetivo con `hallazgo scan <carpeta>` y `hallazgo triage`,
-y anota los resultados en `lab/metricas.md`:
+y anota tus resultados en una planilla o en un archivo propio:
 
 - **Verdadero positivo**: la falla existe.
 - **Falso positivo**: el código es seguro (por ejemplo, valida la entrada antes de usarla).
@@ -63,9 +64,9 @@ Precisión = VP / (VP + FP). Cobertura = VP / (VP + FN).
 
 Escanear los cinco objetivos tarda unos 17 segundos.
 
-Limitaciones observadas en DVWA, que son el primer trabajo de mejora:
+Limitaciones observadas en DVWA en esa primera versión, ya resueltas:
 
-1. **Validaciones por condición.** El análisis de flujo no entiende que `is_numeric($x)` dentro de un `if` hace seguro a `$x`.
+1. **Validaciones por condición** (resuelto en la v0.6). Desde la v0.6, Hallazgo reconoce que `is_numeric($x)` dentro de un `if`, o en una guardia que corta la ejecución, hace seguro a `$x`, y ya no marca `exec/source/impossible.php`.
 2. **Flujo entre archivos** (resuelto en la v0.4). En DVWA la entrada se lee en `source/low.php` y se imprime o incluye en `index.php`. Desde la v0.4, el análisis entre archivos detecta la inclusión de archivos de `fi` y el XSS de `xss_r`, `brute`, `sqli` y `csp`.
 
 ## 5. Reproducir una falla en el laboratorio (opcional)
@@ -86,7 +87,7 @@ expuestas a la red del host ni a tu red local.
 
 Cuando la precisión en el laboratorio te parezca aceptable:
 
-1. Elige un proyecto de la lista de 50 y revisa sus advisories previos para no duplicar.
+1. Elige un proyecto y revisa sus avisos previos con `hallazgo conocidas <URL>`, para no duplicar.
 2. Ejecuta `hallazgo contacto <URL>` para identificar el canal de reporte.
 3. Ejecuta `hallazgo scan <URL> --keep ./proyecto` y luego `hallazgo triage`.
 4. Reproduce cada candidato **en tu VM**, levantando el proyecto en local, nunca contra una instalación de terceros.

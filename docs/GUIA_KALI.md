@@ -1,38 +1,37 @@
 # Guía paso a paso: Hallazgo en Kali Linux (VMware)
 
-Esta guía lleva desde una máquina virtual nueva hasta un caso de divulgación documentado,
-pasando por el laboratorio y la publicación del proyecto en GitHub.
-Cada paso indica qué deberías ver si todo salió bien.
+Esta guía lleva desde una máquina virtual nueva hasta un caso de divulgación documentado, pasando por un
+laboratorio para medir la herramienta antes de usarla en proyectos reales. Cada paso indica qué deberías
+ver si todo salió bien.
 
-**Tiempo estimado:** 45 a 60 minutos la primera vez.
+Funciona igual en Debian, Ubuntu o macOS: solo cambian el paso 1 y la forma de instalar `pipx`.
+
+**Tiempo estimado:** 30 a 45 minutos la primera vez.
 
 ### Mapa de carpetas
 
-Toda la guía usa estas tres carpetas. Mantenerlas separadas evita confusiones y evita
-subir por error a GitHub detalles de fallas que aún no divulgas.
+La guía usa dos carpetas. Mantenerlas separadas evita mezclar tus casos reales, que pueden contener
+detalles de fallas aún no divulgadas, con el material de práctica.
 
 | Carpeta | Qué contiene | Se crea en |
 | --- | --- | --- |
-| `~/Documents/hallazgo` | El código de la herramienta (el zip descomprimido) | Paso 2 |
-| `~/hallazgo-trabajo` | Tus escaneos y casos reales (`.hallazgo/`, `hallazgo.toml`) | Paso 5 |
-| `~/hallazgo-lab` | Los proyectos vulnerables del laboratorio y los resultados de las mediciones | Paso 8 |
+| `~/hallazgo-trabajo` | Tus escaneos y casos reales (`.hallazgo/`, `hallazgo.toml`) | Paso 4 |
+| `~/hallazgo-lab` | Las apps de prueba, los proyectos del laboratorio y los resultados de las mediciones | Paso 5 |
 
-`~` es tu carpeta personal (`/home/kali`). Por ejemplo, `~/Documents/hallazgo` es `/home/kali/Documents/hallazgo`.
+`~` es tu carpeta personal (en Kali, `/home/kali`).
 
 | Paso | Qué haces |
 | --- | --- |
 | 1 | Preparar la máquina virtual |
-| 2 | Copiar Hallazgo a Kali |
-| 3 | Instalar dependencias del sistema |
-| 4 | Instalar Hallazgo |
-| 5 | Crear tu espacio de trabajo |
-| 6 | Primer escaneo |
-| 7 | Ciclo completo de un caso |
-| 8 | Montar y medir el laboratorio |
-| 9 | Reproducir una falla en Docker (opcional) |
-| 10 | Analizar un proyecto real y cruzarlo con sus CVE publicados |
-| 11 | Publicar el proyecto en GitHub |
-| 12 | Actualizar o desinstalar |
+| 2 | Instalar las dependencias del sistema |
+| 3 | Instalar Hallazgo |
+| 4 | Crear tu espacio de trabajo |
+| 5 | Primer escaneo |
+| 6 | Ciclo completo de un caso |
+| 7 | Montar y medir el laboratorio |
+| 8 | Reproducir una falla en Docker (opcional) |
+| 9 | Analizar un proyecto real y cruzarlo con sus CVE publicados |
+| 10 | Actualizar o desinstalar |
 | — | Solución de problemas |
 
 ---
@@ -47,7 +46,7 @@ subir por error a GitHub detalles de fallas que aún no divulgas.
    | Memory | 4 GB o más | Semgrep usa bastante memoria en repos grandes |
    | Processors | 2 o más | Semgrep analiza archivos en paralelo |
    | Hard Disk | 40 GB o más | Los repos del laboratorio ocupan varios GB |
-   | Network Adapter | NAT | Necesitas internet para clonar repos y consultar OSV.dev |
+   | Network Adapter | NAT | Necesitas internet para instalar, clonar repos y consultar CVE publicados |
 
 3. Enciende la VM e inicia sesión. Las imágenes oficiales usan el usuario `kali` y la contraseña `kali`. Cámbiala con `passwd`.
 4. Actualiza el sistema y reinicia:
@@ -61,57 +60,13 @@ subir por error a GitHub detalles de fallas que aún no divulgas.
 
 ---
 
-## 2. Copiar Hallazgo a Kali
-
-Elige una de estas opciones.
-
-**Opción A: arrastrar el archivo.** Las imágenes de Kali para VMware traen `open-vm-tools`, así que puedes arrastrar el zip del proyecto (`hallazgo-<versión>.zip`) desde tu equipo al escritorio de Kali.
-
-**Opción B: carpeta compartida.** En *VM → Settings → Options → Shared Folders*, elige *Always enabled* y agrega la carpeta donde está el zip. Luego, en Kali:
-
-```bash
-sudo mkdir -p /mnt/hgfs
-sudo vmhgfs-fuse .host:/ /mnt/hgfs -o allow_other
-ls /mnt/hgfs
-```
-
-**Opción C: desde GitHub.** Si ya publicaste el proyecto (paso 11):
-
-```bash
-git clone https://github.com/TU_USUARIO/hallazgo.git ~/Documents/hallazgo
-```
-
-Con las opciones A o B, descomprime el zip **en la carpeta Documents**. No instales ni trabajes directamente desde `/mnt/hgfs`, porque los permisos de esa carpeta dan problemas.
-
-```bash
-cd ~/Documents
-unzip ~/Desktop/hallazgo-*.zip         # cambia la ruta si el zip quedó en otra carpeta
-ls ~/Documents/hallazgo
-```
-
-También puedes hacerlo con el explorador de archivos: mueve el zip a `Documents`, haz clic
-derecho sobre él y elige *Extract Here*.
-
-✅ Deberías ver: `LICENSE  README.md  SECURITY.md  docs  lab  pyproject.toml  src  tests`
-
-⚠️ Si en cambio ves **otra carpeta llamada `hallazgo`** adentro, el zip quedó anidado
-(`~/Documents/hallazgo/hallazgo`). Corrígelo así:
-
-```bash
-cd ~/Documents
-mv hallazgo hallazgo-tmp && mv hallazgo-tmp/hallazgo hallazgo && rmdir hallazgo-tmp
-ls ~/Documents/hallazgo
-```
-
----
-
-## 3. Instalar dependencias del sistema
+## 2. Instalar las dependencias del sistema
 
 Kali protege el Python del sistema, y `pip install` directo falla con el error
 `externally-managed-environment`. Por eso se usa `pipx`, que instala cada herramienta en su propio entorno.
 
 ```bash
-sudo apt install -y pipx git jq unzip
+sudo apt install -y pipx git jq
 pipx ensurepath
 ```
 
@@ -119,16 +74,11 @@ pipx ensurepath
 
 ---
 
-## 4. Instalar Hallazgo
+## 3. Instalar Hallazgo
 
 ```bash
-cd ~/Documents/hallazgo
-pipx install .
+pipx install hallazgo
 ```
-
-> Si solo quieres usar Hallazgo, sin el código fuente, basta con `pipx install hallazgo` (desde PyPI) y
-> puedes saltarte el paso 2. Esta guía instala desde el código porque así puedes correr los tests y
-> modificar las reglas.
 
 La primera vez tarda uno o dos minutos, porque también descarga Semgrep.
 
@@ -137,29 +87,15 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 1.0.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
-
-### (Opcional) Ejecutar los tests
-
-Esto confirma que las reglas detectan todas las fallas plantadas y ningún caso seguro:
-
-```bash
-python3 -m venv ~/.venvs/hallazgo-dev
-source ~/.venvs/hallazgo-dev/bin/activate
-pip install -e ~/Documents/hallazgo pytest
-cd ~/Documents/hallazgo && python -m pytest -q
-deactivate
-```
-
-✅ Deberías ver: `7 passed`
+✅ Deberías ver `Hallazgo` seguido del número de versión y la lista de comandos: `init`, `scan`,
+`hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ---
 
-## 5. Crear tu espacio de trabajo
+## 4. Crear tu espacio de trabajo
 
-Hallazgo guarda escaneos y casos en la carpeta donde lo ejecutas, dentro de `.hallazgo/`.
-Usa una carpeta **separada** del código de la herramienta. Así nunca subirás por error
-detalles de fallas aún no divulgadas al publicar el repo.
+Hallazgo guarda escaneos y casos en la carpeta donde lo ejecutas, dentro de `.hallazgo/`. Usa siempre la
+misma carpeta para tus casos reales:
 
 ```bash
 mkdir -p ~/hallazgo-trabajo && cd ~/hallazgo-trabajo
@@ -178,73 +114,79 @@ nano hallazgo.toml
 [general]
 idioma = "es"
 plazo_divulgacion = 90
-credito = "Tu Nombre (Universidad Mayor)"
+credito = "Tu nombre"
 ```
 
-Guarda con `Ctrl+O` y `Enter`, y sal con `Ctrl+X`.
+Puedes agregar tu organización entre paréntesis, si quieres que figure en los créditos. Guarda con
+`Ctrl+O` y `Enter`, y sal con `Ctrl+X`.
 
 ---
 
-## 6. Primer escaneo
+## 5. Primer escaneo
 
-Escanea las apps de prueba que vienen con el proyecto. Tienen fallas plantadas a propósito.
+El repositorio de Hallazgo trae apps de prueba con fallas plantadas a propósito, cada una con su versión
+segura al lado. Descárgalo en la carpeta del laboratorio:
+
+```bash
+git clone --depth 1 https://github.com/RodBarrera/hallazgo.git ~/hallazgo-lab/hallazgo
+```
+
+Escanéalas desde tu espacio de trabajo:
 
 ```bash
 cd ~/hallazgo-trabajo
-hallazgo scan ~/Documents/hallazgo/tests/fixtures
+hallazgo scan ~/hallazgo-lab/hallazgo/tests/fixtures
 ```
 
-✅ Deberías ver un resumen con **59 candidatos** en Python, PHP, JavaScript, Go y Java (10 de ellos entre archivos), **28 de configuración (IaC)** y una tabla como esta:
+✅ Deberías ver un resumen con unos **60 candidatos** en Python, PHP, JavaScript, Go y Java (10 de ellos
+entre archivos), unos **28 de configuración (IaC)** y una tabla como esta. Los números pueden variar un
+poco entre versiones.
 
 ```
-┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
-┃ # ┃ Severidad ┃ Confianza ┃ CWE     ┃ Regla                ┃ Ubicación    ┃
-┡━━━╇━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
-│ 1 │ high      │ alta      │ CWE-78  │ js-command-injection │ server.js:12 │
-│ 2 │ high      │ alta      │ CWE-95  │ js-code-injection    │ server.js:20 │
-│ 3 │ high      │ media     │ CWE-89  │ js-sqli-string-query │ server.js:24 │
+┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
+┃ # ┃ Severidad ┃ Confianza ┃ CWE     ┃ Alcance ┃ Regla                ┃ Ubicación    ┃
+┡━━━╇━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
+│ 1 │ high      │ alta      │ CWE-78  │ pública │ js-command-injection │ server.js:12 │
+│ 2 │ high      │ alta      │ CWE-95  │ pública │ js-code-injection    │ server.js:20 │
 ...
 ```
 
-Como las apps de prueba no son un repositorio git, verás una nota que dice que no se consultaron
-GitHub ni NVD, y todos los candidatos aparecerán en el cuadro **"Sin antecedentes conocidos"**.
-Es lo esperado: el cruce con vulnerabilidades publicadas se explica en el paso 10.
+Antes de mostrar el resultado, Hallazgo consulta las vulnerabilidades ya publicadas del proyecto (en este
+caso, del propio Hallazgo). Como no tiene ninguna, todos los candidatos aparecerán en el cuadro
+**"Sin antecedentes conocidos"**. Es lo esperado: el cruce con vulnerabilidades publicadas se explica en el
+paso 9.
 
 Sin internet, agrega `--no-osv --no-cruzar` para no hacer consultas en línea.
 
-Los candidatos marcados como *"Detectado por el análisis entre archivos"* son flujos en los que la
-entrada se lee en un archivo y llega a una operación peligrosa en otro, ya sea por un `include` de PHP
-o a través de una función definida en otro archivo. En el triage verás dónde se lee la entrada y por
-qué función pasa. Este análisis hace el escaneo más lento; si necesitas un resultado rápido, agrega
-`--sin-entre-archivos`.
+### Cómo leer el resultado
 
-La columna **Alcance** indica cómo se llega a cada candidato: `pública` (desde una ruta o página que no
-pide iniciar sesión), `con login` (la entrada exige sesión) o `sin entrada` (no se encontró ninguna
-entrada que llegue a ese código). Dentro de cada severidad, lo público aparece primero, porque es lo
-más grave. En el triage verás la entrada exacta, el camino de funciones y la verificación de sesión
-encontrada. Es una pista: confírmala en tu despliegue local antes de reportar. Para omitirla, agrega
-`--sin-alcance`.
-
-Si el panel muestra **"Validados en el código"**, Hallazgo descartó flujos en los que el código valida
-la entrada antes de usarla (por ejemplo, `if (!is_numeric($id)) exit;`). Para verlos, con la
-validación encontrada y su línea: `hallazgo hallazgos --validados`. Si alguna no te convence, repite
-el escaneo con `--sin-validaciones` y revísala en el triage.
-
-Los hallazgos de **configuración de despliegue (IaC)** (Dockerfile, docker-compose, Kubernetes) salen en un
-cuadro aparte. Casi nunca son material para un CVE: lo son solo si es la configuración oficial que el
-proyecto publica (su imagen en Docker Hub, su chart de Helm, el manifiesto de instalación de la
-documentación) y deja expuesto a quien la usa tal cual. Si es un ejemplo o un entorno de desarrollo,
-repórtalo al proyecto como una mejora, no como una vulnerabilidad.
+- **Detectado por el análisis entre archivos:** la entrada se lee en un archivo y llega a una operación
+  peligrosa en otro, por un `include` de PHP o a través de una función definida en otro archivo. En el
+  triage verás dónde se lee la entrada y por qué función pasa. Este análisis hace el escaneo más lento;
+  para un resultado rápido, agrega `--sin-entre-archivos`.
+- **Alcance:** cómo se llega a cada candidato. `pública` es una ruta o página que no pide iniciar sesión;
+  `con login`, una entrada que exige sesión; `sin entrada`, que no se encontró ninguna entrada que llegue
+  a ese código. Dentro de cada severidad, lo público aparece primero, porque es lo más grave. Es una
+  pista: confírmala en tu despliegue local antes de reportar. Para omitirla, agrega `--sin-alcance`.
+- **Validados en el código:** flujos que Hallazgo descartó porque el código valida la entrada antes de
+  usarla (por ejemplo, `if (!is_numeric($id)) exit;`). Para verlos, con la validación encontrada y su
+  línea: `hallazgo hallazgos --validados`. Si alguna no te convence, repite el escaneo con
+  `--sin-validaciones` y revísala en el triage.
+- **Configuración de despliegue (IaC):** Dockerfile, docker-compose y Kubernetes salen en un cuadro
+  aparte. Casi nunca son material para un CVE: lo son solo si es la configuración oficial que el proyecto
+  publica (su imagen en Docker Hub, su chart de Helm, el manifiesto de instalación de la documentación) y
+  deja expuesto a quien la usa tal cual. Si es un ejemplo o un entorno de desarrollo, repórtalo al
+  proyecto como una mejora, no como una vulnerabilidad.
 
 Para ver de nuevo el último resultado: `hallazgo hallazgos`
 
 ---
 
-## 7. Ciclo completo de un caso
+## 6. Ciclo completo de un caso
 
 Este paso recorre todo el proceso con una de las fallas plantadas. Es lo mismo que harás con un hallazgo real.
 
-### 7.1 Revisar candidatos
+### 6.1 Revisar candidatos
 
 ```bash
 hallazgo triage
@@ -267,27 +209,29 @@ alcance, los avisos publicados que podrían coincidir y cómo corregirlo. Muéve
 | `i` | Mostrar u ocultar la configuración (IaC) |
 | `r` | Mostrar también lo que resolviste en sesiones anteriores |
 | `o` | Cambiar el orden: prioridad, archivo o regla |
-| `q` | Salir (lo decidido ya quedó guardado) |
+| `q` | Salir (lo decidido ya quedó guardado). Si estás escribiendo un motivo o una búsqueda, primero `Esc` |
 
-Confirma uno con `c`. ✅ Deberías ver el aviso `Caso HLZ-2026-0001 creado` y una ✔ verde en la fila. El
-número cambia según el año y la cantidad de casos que tengas.
+Confirma uno con `c`. ✅ Deberías ver el aviso `Caso HLZ-<año>-0001 creado` y una ✔ verde en la fila.
+El número cambia según el año y la cantidad de casos que tengas. En los ejemplos que siguen, reemplaza
+`HLZ-2026-0001` por el tuyo.
 
 El código con contexto y la tecla `e` necesitan el proyecto en el disco: si escaneaste una URL, repite con
-`hallazgo scan URL --keep ~/hallazgo-lab/proyecto`. Si prefieres el modo anterior, con una pregunta por
-candidato, usa `hallazgo triage --clasico`.
+`hallazgo scan URL --keep ~/hallazgo-lab/proyecto`. Si prefieres responder una pregunta por candidato,
+usa `hallazgo triage --clasico`.
 
-### 7.2 Calcular la severidad (CVSS 4.0)
+### 6.2 Calcular la severidad (CVSS 4.0)
 
 ```bash
 hallazgo cvss HLZ-2026-0001
 ```
 
-El asistente pregunta cada métrica base. Por ejemplo, para una inyección de comandos en una
-ruta web sin autenticación: `AV=N, AC=L, AT=N, PR=N, UI=N, VC=H, VI=H, VA=H, SC=N, SI=N, SA=N`.
+El asistente pregunta cada métrica base y propone valores según el alcance. Por ejemplo, para una
+inyección de comandos en una ruta web sin autenticación:
+`AV=N, AC=L, AT=N, PR=N, UI=N, VC=H, VI=H, VA=H, SC=N, SI=N, SA=N`.
 
 ✅ Deberías ver el vector y el puntaje, por ejemplo `9.3 (Critical)`.
 
-### 7.3 Completar el reporte
+### 6.3 Completar el reporte
 
 ```bash
 hallazgo editar HLZ-2026-0001 \
@@ -306,7 +250,7 @@ hallazgo editar HLZ-2026-0001 --reproduccion @pasos.md
 
 Los pasos para reproducir deben confirmar la falla en un entorno local. No incluyas un exploit armado.
 
-### 7.4 Generar el reporte y el borrador de CVE
+### 6.4 Generar el reporte y el borrador de CVE
 
 ```bash
 hallazgo report HLZ-2026-0001 --out reporte.md             # en español
@@ -316,7 +260,7 @@ hallazgo cve HLZ-2026-0001 --out cve-borrador.json
 
 Para leer el reporte en la terminal: `less reporte.md`, o ábrelo con Mousepad.
 
-### 7.5 Registrar el envío y hacer seguimiento
+### 6.5 Registrar el envío y hacer seguimiento
 
 Cuando envíes el reporte al mantenedor, registra la fecha y el canal:
 
@@ -342,42 +286,35 @@ hallazgo status
 Hallazgo no te deja marcar un caso como `published` antes de la fecha acordada si no hay parche.
 Si tienes una razón válida, usa `--force` junto con `--nota` para dejar registrado el motivo.
 
+Como este caso era de práctica, puedes borrarlo después: los casos son archivos en
+`~/hallazgo-trabajo/.hallazgo/cases/`.
+
 ---
 
-## 8. Montar y medir el laboratorio
+## 7. Montar y medir el laboratorio
 
-El laboratorio descarga el código de aplicaciones vulnerables a propósito. Sirve para medir
-cuántas fallas detecta Hallazgo y cuánto ruido genera, antes de usarlo en proyectos reales.
+El laboratorio descarga el código de aplicaciones vulnerables a propósito. Sirve para medir cuántas
+fallas detecta Hallazgo y cuánto ruido genera, antes de usarlo en proyectos reales. Los scripts vienen en
+el repositorio que descargaste en el paso 5:
 
 ```bash
-cd ~/Documents/hallazgo
-bash lab/setup_lab.sh
+bash ~/hallazgo-lab/hallazgo/lab/setup_lab.sh
 ```
 
-El script pide tu contraseña de `sudo`, reinstala Hallazgo y clona en `~/hallazgo-lab/objetivos`:
-DVWA (PHP), PyGoat (Python), NodeGoat (Node.js), Juice Shop (TypeScript) y las apps de prueba
-del proyecto. Al final ejecuta `hallazgo init` en `~/hallazgo-lab/trabajo`: responde `s`.
+El script pide tu contraseña de `sudo`, instala Hallazgo si aún no lo está y clona en
+`~/hallazgo-lab/objetivos`: DVWA (PHP), PyGoat (Python), NodeGoat (Node.js), Juice Shop (TypeScript) y
+las apps de prueba. Al final ejecuta `hallazgo init` en `~/hallazgo-lab/trabajo`: responde `s`.
 
 Ahora mide:
 
 ```bash
 cd ~/hallazgo-lab/trabajo
-bash ~/Documents/hallazgo/lab/medir.sh
+bash ~/hallazgo-lab/hallazgo/lab/medir.sh
 ```
 
-✅ Deberías ver una tabla parecida a esta:
-
-```
-Objetivo             Candidatos  Conf.alta   Deps c/CVE     Seg.
-dvwa                         34         11            0       30
-fixtures-hallazgo            28         13          ...       12
-juice-shop                   24          2          ...        6
-nodegoat                      4          3          ...        2
-pygoat                       29          3          ...        2
-```
-
-La columna *Deps c/CVE* depende de lo que responda OSV.dev ese día. Los resultados JSON y SARIF
-quedan en `~/hallazgo-lab/resultados/<fecha>/`.
+✅ Deberías ver una tabla con una fila por objetivo y las columnas *Candidatos*, *Conf.alta*,
+*Deps c/CVE* y *Seg.* (segundos que tardó). La columna *Deps c/CVE* depende de lo que responda OSV.dev
+ese día. Los resultados JSON y SARIF quedan en `~/hallazgo-lab/resultados/<fecha>/`.
 
 Para revisar un objetivo en detalle:
 
@@ -387,8 +324,7 @@ hallazgo triage
 ```
 
 **Qué observar en DVWA:** cada módulo tiene los niveles `low`, `medium`, `high` e `impossible`.
-`impossible.php` es la versión segura, así que todo lo que Hallazgo marque ahí es un falso
-positivo. Anota tus resultados en `~/Documents/hallazgo/lab/metricas.md`.
+`impossible.php` es la versión segura, así que todo lo que Hallazgo marque ahí es un falso positivo.
 
 Estos proyectos son vulnerables a propósito y sus fallas ya son conocidas: **no se reportan como CVE**.
 
@@ -396,7 +332,7 @@ Toma un snapshot llamado **"Laboratorio listo"**.
 
 ---
 
-## 9. Reproducir una falla en Docker (opcional)
+## 8. Reproducir una falla en Docker (opcional)
 
 Para confirmar un candidato, levanta la aplicación **dentro de tu VM** y pruébala ahí.
 
@@ -422,13 +358,13 @@ expuesta a la red de tu equipo ni a tu red local.
 
 ---
 
-## 10. Analizar un proyecto real
+## 9. Analizar un proyecto real
 
 Hallazgo analiza cualquier código que tengas en una carpeta, no solo proyectos de GitHub. Una URL de
 git (GitHub, GitLab, Codeberg u otro servidor) es un atajo para que lo descargue por ti. Si el
 código viene en un zip o un `.tar.gz`, descomprímelo en `~/hallazgo-lab/reales` y escanea esa carpeta.
 
-### 10.1 (Recomendado) Llaves para consultar vulnerabilidades publicadas
+### 9.1 (Recomendado) Llaves para consultar vulnerabilidades publicadas
 
 Antes de mostrarte los resultados, Hallazgo consulta las vulnerabilidades ya publicadas del proyecto
 en GitHub, OSV.dev y NVD. Sin llaves funciona igual, pero GitHub y NVD limitan mucho las consultas
@@ -445,9 +381,11 @@ echo 'export NVD_API_KEY="pega_aqui_tu_llave"' >> ~/.zshrc
 source ~/.zshrc
 ```
 
-Estas llaves son secretos: no las pegues en reportes, capturas ni repositorios.
+Usa para esto un token **de solo lectura**, sin permisos de escritura: así, si se filtra, nadie puede
+modificar tus repositorios. Estas llaves son secretos: no las pegues en reportes, capturas ni
+repositorios.
 
-### 10.2 Ver las vulnerabilidades ya publicadas del proyecto
+### 9.2 Ver las vulnerabilidades ya publicadas del proyecto
 
 Antes de escanear, revisa el historial de seguridad del proyecto. Te dice qué partes ya tuvieron
 fallas y qué tipo de fallas suelen aparecer:
@@ -473,9 +411,9 @@ hallazgo conocidas https://github.com/glpi-project/glpi --archivos            # 
 hallazgo conocidas https://github.com/glpi-project/glpi --out glpi-cve.md     # lista completa en Markdown
 ```
 
-Con `GITHUB_TOKEN` configurado (paso 10.1), además completa los avisos que vienen sin commit o sin CWE.
+Con `GITHUB_TOKEN` configurado (paso 9.1), además completa los avisos que vienen sin commit o sin CWE.
 
-### 10.3 Buscar el canal de reporte
+### 9.3 Buscar el canal de reporte
 
 ```bash
 hallazgo contacto https://github.com/glpi-project/glpi
@@ -484,9 +422,9 @@ hallazgo contacto https://github.com/glpi-project/glpi
 Si el proyecto tiene una página de política de seguridad propia, como Odoo, léela completa:
 ahí dicen qué consideran dentro del alcance y dónde puedes hacer pruebas.
 
-### 10.4 Escanear
+### 9.4 Escanear
 
-`--keep` conserva el código para que puedas revisarlo y levantarlo en local:
+`--keep` conserva el código para que puedas revisarlo en el triage y levantarlo en local:
 
 ```bash
 hallazgo scan https://github.com/glpi-project/glpi --keep ~/hallazgo-lab/reales/glpi
@@ -502,7 +440,7 @@ Ahora el resultado viene en **dos cuadros**:
 Además pueden aparecer dos avisos:
 
 - **Versión desactualizada:** analizaste un commit distinto al de la rama principal. Una falla en una versión antigua puede estar ya corregida: confirma que sigue en la versión más reciente antes de reportar.
-- **Cruce incompleto:** alguna fuente no respondió (sin internet o límite de consultas). El cuadro 2 puede incluir fallas ya publicadas. Revisa el paso 10.1 y repite con `--refrescar`.
+- **Cruce incompleto:** alguna fuente no respondió (sin internet o límite de consultas). El cuadro 2 puede incluir fallas ya publicadas. Revisa el paso 9.1 y repite con `--refrescar`.
 
 "Sin antecedentes" **no garantiza** que nadie lo haya reportado: puede existir un reporte privado
 que el fabricante todavía no publica. Si te responden que ya lo tenían, es parte normal del proceso.
@@ -518,12 +456,12 @@ git clone --depth 1 --branch 20.0 https://github.com/odoo/odoo.git ~/hallazgo-la
 hallazgo scan ~/hallazgo-lab/reales/odoo/addons/website_sale
 ```
 
-### 10.5 Revisar, reproducir y reportar
+### 9.5 Revisar, reproducir y reportar
 
 1. Ejecuta `hallazgo triage`. Primero aparecen los candidatos **sin antecedentes**. Los que coinciden con un aviso aparecen al final, con el enlace al aviso para que los compares.
 2. Lee el código alrededor de cada candidato: el triage humano es la parte más importante.
-3. Reproduce la falla **solo en tu VM**, instalando el proyecto en local (paso 9). Nunca la pruebes contra una instalación de terceros.
-4. Documenta y reporta siguiendo el paso 7.
+3. Reproduce la falla **solo en tu VM**, instalando el proyecto en local (paso 8). Nunca la pruebes contra una instalación de terceros.
+4. Documenta y reporta siguiendo el paso 6.
 
 **Consejo:** proyectos grandes como Moodle tardan más y usan más memoria. Si Semgrep se cae,
 sube la RAM de la VM o agrega carpetas a `excluir` en `hallazgo.toml`. El análisis entre archivos es
@@ -532,117 +470,19 @@ lo que más tiempo toma (en GLPI, unos 4 minutos): para una primera pasada rápi
 
 ---
 
-## 11. Publicar el proyecto en GitHub
+## 10. Actualizar o desinstalar
 
-### 11.1 Antes de publicar
-
-- Verifica que la carpeta `~/Documents/hallazgo` **no contenga** una carpeta `.hallazgo/` ni un `hallazgo.toml`. Tus casos deben vivir en `~/hallazgo-trabajo`. El `.gitignore` los excluye igual, como protección extra.
-- En `README.md`, reemplaza `TU_USUARIO` por tu usuario de GitHub.
-
-### 11.2 Crear el repositorio vacío en github.com
-
-1. Entra a [github.com/new](https://github.com/new).
-2. *Repository name:* `hallazgo`. *Description:* "Detecta vulnerabilidades en código open source y documenta cada hallazgo para divulgación coordinada".
-3. Elige **Public**.
-4. **No marques** *Add a README file*, *.gitignore* ni *license*: el proyecto ya los trae, y si GitHub los crea el primer push falla.
-5. Haz clic en **Create repository**.
-
-### 11.3 Crear un token para subir código (uno para todos tus repositorios)
-
-Al hacer `git push`, GitHub no acepta la contraseña de tu cuenta: pide un *token*. Crea uno solo,
-válido para todos tus repositorios, y renuévalo cada 90 días.
-
-1. En GitHub, ve a *Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)*.
-2. *Note:* `kali-git`. *Expiration:* **90 days**.
-3. Marca solo **repo** y **workflow**. *workflow* es necesario para subir el archivo de tests de GitHub Actions.
-4. Haz clic en **Generate token** y cópialo. Empieza con `ghp_` y GitHub lo muestra una sola vez.
-
-Al renovarlo, borra el token anterior en la misma página. GitHub te avisa por correo antes de que caduque.
-
-No guardes este token en `~/.zshrc` ni en ningún archivo: puede modificar todos tus repositorios.
-Para que Hallazgo consulte CVE, usa el token de solo lectura del paso 10.1.
-
-*Alternativa sin vencimiento:* una llave SSH (`ssh-keygen -t ed25519`) agregada en
-*Settings → SSH and GPG keys*, con el remoto `git@github.com:TU_USUARIO/hallazgo.git`.
-
-### 11.4 Subir el código desde Kali
-
-Reemplaza `TU_USUARIO` por tu usuario de GitHub en los comandos:
+Para actualizar a la última versión publicada:
 
 ```bash
-cd ~/Documents/hallazgo
-sed -i 's/TU_USUARIO/tu-usuario-real/g' README.md CONTRIBUTING.md
-
-git config --global user.name "Tu Nombre"
-git config --global user.email "tu-correo@ejemplo.com"
-git config --global credential.helper 'cache --timeout=28800'
-
-git init -b main
-git add .
-git status
+pipx upgrade hallazgo
 ```
 
-✅ En la lista de `git status` **no** deben aparecer `.hallazgo/` ni `hallazgo.toml`.
-
-Carga el token en la memoria de git. Así evitas errores al pegarlo, y nunca se escribe en un archivo:
+Para actualizar también las apps de prueba y los scripts del laboratorio:
 
 ```bash
-read -rs "GH_TOKEN?Pega el token y presiona Enter: "; echo
-GH_TOKEN=$(printf %s "$GH_TOKEN" | tr -d '\r\n ')
-echo "${GH_TOKEN:0:4}"
+git -C ~/hallazgo-lab/hallazgo pull
 ```
-
-Debe mostrar `ghp_`. Entonces:
-
-```bash
-printf 'protocol=https\nhost=github.com\nusername=TU_USUARIO\npassword=%s\n\n' "$GH_TOKEN" | git credential approve
-unset GH_TOKEN
-
-git commit -m "Hallazgo v0.2"
-git remote add origin https://github.com/TU_USUARIO/hallazgo.git
-git push -u origin main
-```
-
-El token queda en memoria durante 8 horas. Después de ese tiempo, o si reinicias la VM, repite los
-comandos `read` … `unset` antes del siguiente push.
-
-✅ Recarga la página del repositorio en GitHub: deberías ver el README con el diagrama.
-
-Si no quieres que tu correo personal quede en el historial público, en GitHub ve a
-*Settings → Emails*, activa **Keep my email addresses private** y usa en `user.email` la dirección
-`…@users.noreply.github.com` que aparece ahí.
-
-| Error al subir | Solución |
-| --- | --- |
-| `Unable to locate package gh` | No necesitas `gh`: esta guía usa solo `git` |
-| `credential value for password contains carriage return` | El token se pegó con un salto de línea: cárgalo con los comandos `read` de arriba |
-| `Permission to … denied` (403) | El token no tiene permiso de escritura. Usa un token clásico con **repo** y **workflow** |
-| `refusing to allow a Personal Access Token to create or update workflow` | Al token le falta el permiso **workflow** |
-| `remote origin already exists` | Ejecuta `git remote set-url origin https://github.com/TU_USUARIO/hallazgo.git` |
-| `src refspec main does not match any` | El commit no se creó. Revisa `user.name` y `user.email` y repite `git commit` |
-| `rejected ... fetch first` | El repo no estaba vacío (se creó con README o licencia). Bórralo y créalo de nuevo sin marcar nada |
-| `error: 503` | Falla temporal de GitHub: espera unos minutos y repite |
-
-### 11.5 Configurar el repositorio en GitHub
-
-1. **Settings → Security → Private vulnerability reporting → Enable.** Así funciona el `SECURITY.md` del proyecto: el proyecto debe practicar lo que promueve.
-2. **Actions:** revisa que el workflow `tests` termine en verde después del primer push.
-3. **About (engranaje en la página principal):** agrega temas como `security`, `sast`, `vulnerability-disclosure`, `cve`, `semgrep`, `python` y `chile`.
-4. **Releases y PyPI:** desde la v1.0, al subir una etiqueta `vX.Y.Z` el workflow `publicar` publica en PyPI y crea la release de GitHub. La primera vez hay que configurar PyPI: sigue [PUBLICAR.md](PUBLICAR.md).
-
----
-
-## 12. Actualizar o desinstalar
-
-Después de modificar el código, o de hacer `git pull`:
-
-```bash
-cd ~/Documents/hallazgo
-pipx install --force .
-```
-
-Para trabajar en el código sin reinstalar cada vez, usa el entorno de desarrollo del paso 4
-(`source ~/.venvs/hallazgo-dev/bin/activate`): con `pip install -e`, los cambios se aplican al instante.
 
 Para desinstalar:
 
@@ -650,25 +490,30 @@ Para desinstalar:
 pipx uninstall hallazgo
 ```
 
+Tus casos y escaneos no se borran al desinstalar: siguen en `~/hallazgo-trabajo/.hallazgo/`.
+
+Si quieres modificar las reglas o contribuir al proyecto, instala desde el código siguiendo
+[CONTRIBUTING.md](https://github.com/RodBarrera/hallazgo/blob/main/CONTRIBUTING.md).
+
 ---
 
 ## Solución de problemas
 
 | Síntoma | Causa | Solución |
 | --- | --- | --- |
-| `error: externally-managed-environment` | Usaste `pip install` sobre el Python del sistema | Usa `pipx install .`, o un venv para desarrollo |
+| `error: externally-managed-environment` | Usaste `pip install` sobre el Python del sistema | Usa `pipx install hallazgo` |
 | `hallazgo: command not found` | `~/.local/bin` no está en el `PATH` | Ejecuta `pipx ensurepath` y abre una terminal nueva |
+| `pipx install` dice que Hallazgo necesita otra versión de Python | Tu sistema tiene un Python anterior a 3.11 | Actualiza el sistema (paso 1) o instala Python 3.11 o superior |
 | `Error osv: ...` al escanear | Sin internet o DNS caído en la VM | Revisa que la red esté en NAT, o usa `--no-osv` |
 | `git clone` falla con una URL | Sin red, o la URL está mal escrita | Prueba con `ping -c 1 github.com`; la URL debe ser la del repo, sin `/tree/...` |
 | Semgrep se cierra o es muy lento | Falta memoria en repos grandes | Sube la RAM a 6–8 GB o excluye carpetas en `hallazgo.toml` |
-| `Permission denied` con `/mnt/hgfs` | Permisos de la carpeta compartida | Copia el proyecto a `~/Documents` antes de instalar (paso 2) |
-| `bash: lab/setup_lab.sh: Permission denied` | El script no tiene permiso de ejecución | Ejecútalo con `bash lab/setup_lab.sh` |
+| `bash: …/setup_lab.sh: Permission denied` | El script no tiene permiso de ejecución | Ejecútalo con `bash …/setup_lab.sh`, como en el paso 7 |
 | `pipx install` falla al instalar Semgrep en un Mac con chip Apple (Kali ARM64) | Semgrep no tiene una versión compatible con esa combinación | Revisa el error. Si es de Semgrep, instálalo aparte con `pipx install semgrep` y repórtalo en un issue |
-| `ModuleNotFoundError: No module named 'hallazgo'` al correr los tests | Moviste la carpeta después de `pip install -e`, o se ejecutó otro `pytest` | Con el entorno activo: `pip install -e ~/Documents/hallazgo pytest` y luego `python -m pytest -q` |
-| Aparece **"Cruce incompleto"** | GitHub, NVD u OSV no respondieron, o llegaste al límite de consultas anónimas | Configura `GITHUB_TOKEN` y `NVD_API_KEY` (paso 10.1) y repite con `--refrescar` |
+| Aparece **"Cruce incompleto"** | GitHub, NVD u OSV no respondieron, o llegaste al límite de consultas anónimas | Configura `GITHUB_TOKEN` y `NVD_API_KEY` (paso 9.1) y repite con `--refrescar` |
 | `hallazgo conocidas` muestra 0 avisos | El proyecto no publica avisos, o no está en GitHub | Revisa también cve.org y la página de seguridad del proyecto: 0 no garantiza que no existan |
 | `No existe el caso HLZ-...` | Estás en otra carpeta de trabajo | Ejecuta los comandos desde la carpeta donde hiciste `hallazgo init` |
 | El triage dice que no hay candidatos | Ya se confirmaron o descartaron todos, o son de confianza baja | En la interfaz, pulsa `t` (confianza baja) o `r` (resueltos antes); los descartes quedan en `.hallazgo/descartados.txt` |
+| El triage no sale con `q` | Hay un cuadro abierto (motivo o búsqueda) | Presiona `Esc` y luego `q`, o usa `Ctrl+Q` |
 | El triage se ve con caracteres raros o sin colores | La terminal no soporta bien la interfaz | Usa otra terminal (QTerminal o la de VS Code) o `hallazgo triage --clasico` |
 
 ---
@@ -679,7 +524,7 @@ pipx uninstall hallazgo
 hallazgo init                                   # crear espacio de trabajo
 hallazgo conocidas <URL> [--desde AÑO] [--cwe CWE-89] [--archivos] [--out avisos.md] [--todos]
 hallazgo scan <carpeta|URL> [--ref TAG] [--keep DIR] [--sarif out.sarif] [--no-osv] [--no-cruzar] [--refrescar] [--sin-entre-archivos] [--sin-alcance] [--sin-validaciones]
-hallazgo hallazgos                              # ver el último escaneo
+hallazgo hallazgos [--validados]                # ver el último escaneo
 hallazgo triage [--todos] [--clasico]           # confirmar o descartar candidatos
 hallazgo cvss <ID>                              # severidad CVSS 4.0
 hallazgo editar <ID> --impacto ... --reproduccion @pasos.md --afectadas ... --corregida ...

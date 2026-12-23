@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Prepara el laboratorio de Hallazgo en Kali Linux.
 # - Instala dependencias del sistema
-# - Instala Hallazgo con pipx desde esta carpeta
+# - Instala Hallazgo con pipx desde PyPI, si aún no está instalado
 # - Clona aplicaciones vulnerables a propósito (solo su código; no las ejecuta)
 #
-# Uso:  bash lab/setup_lab.sh            (desde la raíz del proyecto hallazgo)
+# Uso:  bash <repositorio de hallazgo>/lab/setup_lab.sh
 set -euo pipefail
 
 LAB_DIR="${LAB_DIR:-$HOME/hallazgo-lab}"
@@ -18,8 +18,12 @@ sudo apt-get install -y -qq git pipx python3-venv jq >/dev/null
 pipx ensurepath >/dev/null || true
 export PATH="$HOME/.local/bin:$PATH"
 
-echo "==> Instalando Hallazgo con pipx"
-pipx install --force "$PROJECT_DIR" >/dev/null
+if command -v hallazgo >/dev/null 2>&1; then
+  echo "==> Hallazgo ya está instalado (para actualizarlo: pipx upgrade hallazgo)"
+else
+  echo "==> Instalando Hallazgo con pipx"
+  pipx install hallazgo >/dev/null
+fi
 hallazgo version
 
 echo "==> Clonando objetivos del laboratorio en $SRC_DIR"

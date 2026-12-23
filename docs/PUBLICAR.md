@@ -1,7 +1,8 @@
 # Publicar Hallazgo en PyPI
 
-Esta guía explica cómo publicar una versión de Hallazgo en [PyPI](https://pypi.org), para que cualquiera
-pueda instalarlo con `pipx install hallazgo`.
+Esta guía es para quienes mantienen el proyecto: explica cómo publicar una versión de Hallazgo en
+[PyPI](https://pypi.org), para que cualquiera pueda instalarlo con `pipx install hallazgo`. Si publicas un
+fork, usa tu usuario de GitHub en el paso 4 y un nombre de proyecto propio en `pyproject.toml`.
 
 La publicación usa **Trusted Publishing**: PyPI confía en el workflow `publicar` de este repositorio y le
 entrega una credencial temporal en cada ejecución. **No hay tokens de PyPI guardados en ningún lado**: ni
@@ -66,11 +67,11 @@ Si alguno de esos valores no coincide exactamente con el repositorio, la publica
 
 ### 5. Subir el workflow
 
-El workflow está en `.github/workflows/publish.yml`. Súbelo con el resto de los cambios (tu token clásico
-ya tiene el permiso `workflow`):
+El workflow está en `.github/workflows/publish.yml`. Súbelo con el resto de los cambios. Si subes código
+con un token de GitHub, necesita el permiso `workflow` para modificar archivos de `.github/workflows/`:
 
 ```bash
-cd ~/Documents/hallazgo
+cd hallazgo                      # la carpeta del repositorio
 git add -A && git commit -m "Hallazgo v1.0: publicación en PyPI"
 git push
 ```
@@ -82,7 +83,7 @@ git push
 1. En GitHub: **Actions → publicar → Run workflow** (rama `main`) → **Run workflow**.
 2. Espera a que terminen `tests`, `paquete` y `testpypi` (unos 5 minutos).
 3. Revisa la página: <https://test.pypi.org/project/hallazgo/>. Fíjate en que el README se vea bien.
-4. Prueba la instalación en Kali. TestPyPI no tiene Semgrep ni las demás dependencias, así que se buscan
+4. Prueba la instalación. TestPyPI no tiene Semgrep ni las demás dependencias, así que se buscan
    en PyPI:
 
    ```bash
@@ -96,7 +97,7 @@ git push
 
    ```bash
    pipx uninstall hallazgo
-   cd ~/Documents/hallazgo && pipx install .
+   cd hallazgo && pipx install .   # desde la carpeta del repositorio
    ```
 
 > TestPyPI, igual que PyPI, no acepta subir dos veces el mismo número de versión. Si necesitas repetir la
@@ -105,7 +106,7 @@ git push
 ### 7. Publicar en PyPI
 
 ```bash
-cd ~/Documents/hallazgo
+cd hallazgo                      # la carpeta del repositorio
 git tag v1.0.0
 git push origin v1.0.0
 ```
@@ -119,7 +120,7 @@ git push origin v1.0.0
 Verifica:
 
 - <https://pypi.org/project/hallazgo/> muestra la versión 1.0.0 y el README.
-- En Kali:
+- En tu equipo:
 
   ```bash
   pipx uninstall hallazgo

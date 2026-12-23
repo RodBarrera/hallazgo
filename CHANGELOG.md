@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.8.0 — 2026-12-23
+
+- Nuevo: **reglas de configuración de despliegue (IaC)**, que aparecen en un cuadro aparte,
+  «Configuración de despliegue (IaC)», y al final del triage. Cada una lleva una nota: solo son material
+  para un CVE si son la configuración oficial que el proyecto publica (su imagen, chart o manifiesto
+  de instalación) y dejan expuesto a quien la usa tal cual.
+  - **Dockerfile** (`rules/docker.yml`): imagen final que corre como root (mira solo la última etapa y
+    acepta imágenes `nonroot`), credenciales en `ENV`/`ARG`, `curl … | sh`, `ADD` desde una URL sin
+    `--checksum`, TLS desactivado al construir (`curl -k`, `--trusted-host`, `strict-ssl false`…),
+    `chmod 777` e imagen base sin versión. Reconoce `Dockerfile.prod`, `docker/Dockerfile.dev`,
+    `*.dockerfile` y `Containerfile`.
+  - **docker-compose**: `privileged`, capacidades peligrosas, red/procesos del anfitrión, el socket de
+    Docker montado y credenciales predeterminadas en `environment`.
+  - **Kubernetes** (`rules/kubernetes.yml`): contenedores privilegiados, escalada de privilegios,
+    root explícito, `hostNetwork`/`hostPID`/`hostIPC`, `hostPath` a rutas sensibles (`/`, `/etc`,
+    el socket de Docker…), capacidades peligrosas, credenciales en `env`, objetos `Secret` con valores
+    en el repositorio, imágenes `latest`, RBAC con `"*"` y asignaciones de `cluster-admin`. Solo mira
+    YAML con `apiVersion` y `kind`, así que no confunde la configuración de CI u otros YAML.
+- Los valores de ejemplo (`${DB_PASSWORD}`, `GOOGLE_API_KEY_VAL`, `changeme`, `/run/secrets/…`) no se
+  marcan como credenciales.
+- Las marcas de los fixtures pueden ir en su propia línea («# VULN» se aplica a la línea siguiente),
+  porque Dockerfile no admite comentarios al final de una instrucción.
+- Medido: kubernetes-goat (80 hallazgos de configuración, vulnerable a propósito), Online Boutique de
+  Google (16, todos de severidad informativa: imágenes distroless sin versión y sin `USER`) y DVWA (2:
+  las contraseñas predeterminadas de su `compose.yml`).
+
 ## 0.7.0 — 2026-12-23
 
 - Nuevo: **reglas para Go** (`rules/go.yml`): inyección SQL (también sqlx y gorm), inyección de comandos

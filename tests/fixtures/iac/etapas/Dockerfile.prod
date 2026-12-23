@@ -1,0 +1,9 @@
+FROM golang:1.22 AS compilacion
+RUN useradd constructor
+USER constructor
+RUN go build -o /x .
+# SEGURO
+FROM alpine:3.20
+COPY --from=compilacion /x /x
+# VULN
+ENTRYPOINT ["/x"]

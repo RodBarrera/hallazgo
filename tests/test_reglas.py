@@ -11,11 +11,25 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
-CODE = [p for p in FIXTURES.rglob("*") if p.suffix in {".py", ".php", ".js", ".go", ".java"} and p.name != "settings.py"]
+CODE = [p for p in FIXTURES.rglob("*") if p.is_file() and p.name != "settings.py" and (
+    p.suffix in {".py", ".php", ".js", ".go", ".java", ".xml"}
+    or p.name.startswith("Dockerfile") or (p.suffix in {".yml", ".yaml"} and "iac" in p.parts))]
 
 
 def marks(path: Path, word: str) -> set[int]:
-    return {i for i, line in enumerate(path.read_text().splitlines(), 1) if re.search(rf"(#|//)\s*{word}\b", line)}
+    """Líneas marcadas. Una marca sola en su línea ("# VULN") se aplica a la siguiente línea con código,
+    para formatos sin comentarios al final de la línea, como Dockerfile."""
+    lines = path.read_text().splitlines()
+    out = set()
+    for i, line in enumerate(lines, 1):
+        if re.match(rf"\s*(#|//)\s*{word}\b", line):
+            k = i
+            while k < len(lines) and (not lines[k].strip() or lines[k].lstrip().startswith("#")):
+                k += 1
+            out.add(k + 1)
+        elif re.search(rf"(#|//|<!--)\s*{word}\b", line):
+            out.add(i)
+    return out
 
 
 @pytest.fixture(scope="module")

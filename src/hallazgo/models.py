@@ -108,6 +108,7 @@ class Finding(BaseModel):
     known_matches: list[KnownMatch] = Field(default_factory=list)  # coincidencias con avisos publicados
     reach: Reach | None = None                                     # alcanzabilidad desde entradas públicas
     validacion: str | None = None                                  # validación reconocida que hace seguro el flujo
+    categoria: str = "codigo"                                      # codigo | iac (configuración de despliegue)
 
     def compute_fingerprint(self, occurrence: int = 1) -> str:
         """Huella estable aunque cambien los números de línea. Si el mismo código aparece varias veces en el

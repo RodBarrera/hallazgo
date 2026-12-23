@@ -1,0 +1,212 @@
+rules:
+  # ---------------------------------------------------------------- Dockerfile
+  # Se usan expresiones regulares sobre "generic" con paths: Semgrep solo reconoce como Dockerfile los
+  # archivos llamados exactamente Dockerfile o *.dockerfile, y muchos proyectos usan Dockerfile.prod,
+  # docker/Dockerfile.dev, Containerfile…
+  - id: docker-sin-usuario
+    languages: [generic]
+    severity: INFO
+    message: >-
+      La imagen final no define un USER distinto de root: el proceso del contenedor corre como root. Si alguien
+      explota una falla de la aplicación, obtiene root dentro del contenedor (y facilita escapar de él).
+    metadata:
+      title: Contenedor que corre como root
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: Crea un usuario sin privilegios (RUN adduser -D app) y agrega USER app antes de CMD/ENTRYPOINT en la última etapa.
+      references: ["https://docs.docker.com/build/building/best-practices/#user"]
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    # Desde el último FROM hasta el final: hay CMD/ENTRYPOINT y ningún USER que no sea root
+    pattern-regex: (?sm)^[ \t]*FROM\b(?![^\n]*nonroot)(?:(?!^[ \t]*FROM\b)(?!^[ \t]*USER[ \t]+(?!root\b|0\b|0:)\S).)*?\K^[ \t]*(?:CMD|ENTRYPOINT)\b[^\n]*(?:(?!^[ \t]*FROM\b)(?!^[ \t]*USER[ \t]+(?!root\b|0\b|0:)\S).)*\z
+
+  - id: docker-secreto-en-env
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      Una contraseña, token o clave queda escrita en una instrucción ENV o ARG. Queda guardada en la imagen y en su
+      historial (docker history), así que cualquiera que descargue la imagen puede leerla.
+    metadata:
+      title: Credencial escrita en el Dockerfile
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Pasa la credencial al ejecutar el contenedor (variables de entorno o secretos de Docker/Kubernetes) o usa RUN --mount=type=secret al construir.
+      references: ["https://docs.docker.com/build/building/secrets/"]
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: (?im)^[ \t]*(?:ENV|ARG)[ \t]+(?:.*?[ \t])?\w*(?:PASSW(?:OR)?D|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIALS?)\w*(?<!_FILE)(?<!_PATH)(?<!_DIR)[ \t]*[= ][ \t]*["']?(?!\$|\{\{|<|/|changeme\b|example\b|xxx|(?-i:[A-Z0-9_]+(?:["'\s]|$))|your|replace|todo)[^\s"']{3,}
+
+  - id: docker-descarga-ejecutada
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      Se descarga un script y se ejecuta directamente (curl … | sh). Si el servidor o la conexión se ven
+      comprometidos, se ejecuta código ajeno al construir la imagen, sin verificar su integridad.
+    metadata:
+      title: Descarga ejecutada sin verificar su integridad
+      cwe: ["CWE-494: Download of Code Without Integrity Check"]
+      confidence: HIGH
+      category: iac
+      remediation: Descarga el archivo, verifica su suma SHA-256 (sha256sum -c) o su firma, y recién entonces ejecútalo.
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: (?i)\b(?:curl|wget)\b[^|;&\n]*(?:\\\n[^|;&\n]*)*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b
+
+  - id: docker-add-remoto
+    languages: [generic]
+    severity: INFO
+    message: >-
+      ADD descarga un archivo desde una URL al construir la imagen, sin verificar su integridad.
+    metadata:
+      title: ADD desde una URL remota
+      cwe: ["CWE-494: Download of Code Without Integrity Check"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Usa ADD --checksum=sha256:… (Dockerfile 1.6+) o descarga con curl y verifica la suma antes de usar el archivo.
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: (?im)^[ \t]*ADD[ \t]+(?!.*--checksum)(?:--\S+[ \t]+)*https?://\S+
+
+  - id: docker-tls-desactivado
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      Una descarga o un gestor de paquetes desactiva la verificación de certificados TLS al construir la imagen
+      (curl -k, wget --no-check-certificate, pip --trusted-host, strict-ssl false…). Permite inyectar paquetes
+      con un ataque de intermediario.
+    metadata:
+      title: Verificación TLS desactivada al construir la imagen
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      confidence: HIGH
+      category: iac
+      remediation: Quita la opción y, si usas un proxy con su propia CA, agrega esa CA al almacén de certificados de la imagen.
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: (?i)(?:\bcurl\b[^\n]*?\s(?:-k|--insecure)\b|\bwget\b[^\n]*--no-check-certificate|--trusted-host\b|strict-ssl\s+false|sslVerify\s+false|GIT_SSL_NO_VERIFY\s*=\s*(?:1|true)|NODE_TLS_REJECT_UNAUTHORIZED\s*=?\s*0|PYTHONHTTPSVERIFY\s*=?\s*0)
+
+  - id: docker-permisos-777
+    languages: [generic]
+    severity: INFO
+    message: >-
+      Se dan permisos de escritura a todos los usuarios (chmod 777 o 666). Cualquier proceso del contenedor puede
+      modificar esos archivos, por ejemplo para cambiar código que luego ejecuta otro usuario.
+    metadata:
+      title: Permisos de archivo demasiado abiertos
+      cwe: ["CWE-732: Incorrect Permission Assignment for Critical Resource"]
+      confidence: HIGH
+      category: iac
+      remediation: Usa el dueño correcto (COPY --chown=app:app o chown) y permisos mínimos (755 para directorios, 644 para archivos).
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: \bchmod\s+(?:-R\s+)?(?:0?777|0?666|a\+w|o\+w)\b
+
+  - id: docker-imagen-sin-version
+    languages: [generic]
+    severity: INFO
+    message: >-
+      La imagen base usa la etiqueta latest o ninguna. Cada construcción puede usar una imagen distinta, y si la
+      etiqueta se reemplaza con una imagen maliciosa o rota, entra sin aviso.
+    metadata:
+      title: Imagen base sin versión fija
+      cwe: ["CWE-1357: Reliance on Insufficiently Trustworthy Component"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Fija una versión (python:3.12-slim) y, mejor aún, el digest (python:3.12-slim@sha256:…).
+    paths:
+      include: ["Dockerfile*", "*.dockerfile", "Containerfile*", "*.Dockerfile"]
+    pattern-regex: (?im)^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!scratch\b)(?![^\s]*\$)(?:(?:[^\s:@/]+/[^\s:@]+|(?:docker\.io/library/)?(?:ubuntu|debian|alpine|centos|rockylinux|almalinux|fedora|amazonlinux|busybox|node|python|golang|php|ruby|perl|openjdk|eclipse-temurin|maven|gradle|nginx|httpd|tomcat|mysql|mariadb|postgres|redis|mongo|rabbitmq|elasticsearch|wordpress|composer))(?:[ \t]+AS[ \t]+\S+)?[ \t]*$|[^\s@]+:latest\b)
+
+  # ---------------------------------------------------------------- docker-compose
+  - id: compose-privilegiado
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Un servicio de docker-compose corre en modo privilegiado o con capacidades peligrosas del kernel. Quien
+      comprometa ese contenedor puede tomar control del equipo anfitrión.
+    metadata:
+      title: Contenedor privilegiado en docker-compose
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: Quita privileged y agrega solo las capacidades estrictamente necesarias (cap_add), nunca SYS_ADMIN ni ALL.
+    paths:
+      include: ["docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml"]
+    patterns:
+      - pattern-inside: |
+          services:
+            ...
+      - pattern-either:
+          - pattern: "privileged: true"
+          - patterns:
+              - pattern: "cap_add: [..., $C, ...]"
+              - focus-metavariable: $C
+              - metavariable-regex:
+                  metavariable: $C
+                  regex: ^["']?(SYS_ADMIN|ALL|SYS_PTRACE|SYS_MODULE|DAC_READ_SEARCH|NET_ADMIN)["']?$
+
+  - id: compose-espacio-del-host
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Un servicio comparte la red, los procesos o el socket de Docker del equipo anfitrión. Con el socket de
+      Docker, quien comprometa el contenedor puede crear contenedores privilegiados y controlar el anfitrión.
+    metadata:
+      title: Contenedor con acceso al anfitrión en docker-compose
+      cwe: ["CWE-668: Exposure of Resource to Wrong Sphere"]
+      confidence: HIGH
+      category: iac
+      remediation: Evita network_mode/pid/ipc host y no montes /var/run/docker.sock; si un servicio necesita la API de Docker, usa un proxy que limite las llamadas.
+    paths:
+      include: ["docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml"]
+    patterns:
+      - pattern-inside: |
+          services:
+            ...
+      - pattern-either:
+          - pattern: "network_mode: host"
+          - pattern: "pid: host"
+          - pattern: "ipc: host"
+          - patterns:
+              - pattern: "volumes: [..., $V, ...]"
+              - focus-metavariable: $V
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: .*(/var/run/docker\.sock|/run/docker\.sock|^["']?/:/).*
+
+  - id: compose-credencial-en-environment
+    languages: [yaml]
+    severity: INFO
+    message: >-
+      Una contraseña o clave queda escrita en el environment de docker-compose. Si es la configuración que el
+      proyecto recomienda para instalar, quien la use sin cambiarla queda con una credencial conocida.
+    metadata:
+      title: Credencial predeterminada en docker-compose
+      cwe: ["CWE-1392: Use of Default Credentials"]
+      confidence: LOW
+      category: iac
+      remediation: "Lee la credencial de un archivo .env que no se versiona o de secrets: de docker-compose, y documenta que debe cambiarse."
+    paths:
+      include: ["docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml"]
+    patterns:
+      - pattern-inside: |
+          services:
+            ...
+      - pattern-inside: |
+          environment: $ENV
+      - pattern-either:
+          - patterns:
+              - pattern: "[..., $ITEM, ...]"
+              - focus-metavariable: $ITEM
+              - metavariable-regex:
+                  metavariable: $ITEM
+                  regex: (?i)^["']?\w*(passw|secret|token|api_?key|private_?key|access_?key)\w*(?<!_FILE)=(?!\$\{|$|["']$).{2,}
+          - patterns:
+              - pattern: "$KEY: $VAL"
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: (?i)^\w*(passw|secret|token|api_?key|private_?key|access_?key)\w*(?<!_FILE)$
+              - metavariable-regex:
+                  metavariable: $VAL
+                  regex: ^(?!["']?(\$\{|$)).{2,}

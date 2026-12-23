@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: seguro
+spec:
+  securityContext:
+    runAsNonRoot: true # SEGURO
+    runAsUser: 10001 # SEGURO
+  containers:
+    - name: app
+      image: ejemplo/app:1.4.2@sha256:0123456789abcdef # SEGURO
+      securityContext:
+        privileged: false # SEGURO
+        allowPrivilegeEscalation: false # SEGURO
+        capabilities:
+          drop: ["ALL"] # SEGURO
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plantilla
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: adservice # SEGURO
+          env:
+            - name: GOOGLE_API_KEY # SEGURO
+              value: GOOGLE_API_KEY_VAL

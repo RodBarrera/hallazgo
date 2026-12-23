@@ -17,6 +17,9 @@ CONFIDENCE_MAP = {"HIGH": Confidence.alta, "MEDIUM": Confidence.media, "LOW": Co
 
 
 IGNORE_FLAG = "--x-ignore-semgrepignore-files"
+IAC_NOTE = ("Configuración de despliegue (IaC): solo es material para un CVE si es la configuración oficial que el "
+            "proyecto publica (su imagen, chart de Helm o manifiesto de instalación) y deja expuesto a quien la usa tal "
+            "cual. En ejemplos o entornos de desarrollo, repórtalo como mejora, no como vulnerabilidad.")
 HEAVY_DIRS = ["node_modules", "bower_components", ".venv", "venv", ".git", "*.min.js"]
 
 
@@ -88,5 +91,7 @@ class SemgrepDetector:
                                   snippet=read_snippet(abs_path, start, end)),
                 remediation=meta.get("remediation", ""),
                 references=list(meta.get("references", [])),
+                categoria="iac" if meta.get("category") == "iac" else "codigo",
+                triage_notes=[IAC_NOTE] if meta.get("category") == "iac" else [],
             ))
         return findings

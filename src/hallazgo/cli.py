@@ -232,12 +232,15 @@ def _findings_table(items: list[tuple[int, "Finding"]], with_known: bool) -> Tab
 
 
 def _print_findings(result: ScanResult) -> None:
-    new = [f for f in result.findings if not f.known_vulnerability]
+    iac = [f for f in result.findings if not f.known_vulnerability and f.categoria == "iac"]
+    new = [f for f in result.findings if not f.known_vulnerability and f.categoria != "iac"]
     known = [f for f in result.findings if f.known_vulnerability]
     matched = [(i, f) for i, f in enumerate(new, 1) if f.known_matches]
     unmatched = [(i, f) for i, f in enumerate(new, 1) if not f.known_matches]
     head = (f"Proyecto: [bold]{result.project.name}[/bold]  commit: {(result.project.commit or '—')[:12]}\n"
-            f"Candidatos: [bold]{len(new)}[/bold]   Dependencias con CVE conocido: {len(known)}   "
+            f"Candidatos: [bold]{len(new)}[/bold]   "
+            + (f"Configuración (IaC): {len(iac)}   " if iac else "")
+            + f"Dependencias con CVE conocido: {len(known)}   "
             f"Descartados por triage: {result.discarded}"
             + (f"\nValidados en el código: {len(result.validated)} [dim](descartados; ver con hallazgo hallazgos --validados)[/dim]"
                if result.validated else ""))
@@ -285,6 +288,11 @@ def _print_findings(result: ScanResult) -> None:
             console.print(_findings_table(unmatched, False))
         else:
             console.print("[dim](ninguno)[/dim]")
+    if iac:
+        console.print("\n[bold cyan]Configuración de despliegue (IaC)[/bold cyan] "
+                      "[dim]— Dockerfile, docker-compose y Kubernetes. Solo es material para un CVE si es la "
+                      "configuración oficial que el proyecto publica y deja expuesto a quien la usa tal cual[/dim]")
+        console.print(_findings_table(list(enumerate(iac, len(new) + 1)), False))
     if known:
         console.print(f"\n[dim]{len(known)} dependencias con vulnerabilidades ya publicadas "
                       "(no son material para un CVE nuevo; avisa al mantenedor que actualice).[/dim]")
@@ -354,7 +362,7 @@ def triage_cmd(
         console.print("No hay candidatos pendientes. Prueba con [bold]--todos[/bold].")
         return
     # Primero los que no coinciden con ningún aviso publicado: son los candidatos a falla nueva
-    pending.sort(key=lambda f: (bool(f.known_matches), any(m.level == "probable" for m in f.known_matches),
+    pending.sort(key=lambda f: (f.categoria == "iac", bool(f.known_matches), any(m.level == "probable" for m in f.known_matches),
                                 REACH_ORDER.get(f.reach.estado if f.reach else "", 4)))
     console.print(f"{len(pending)} candidatos. Responde [bold]c[/bold]=confirmar, [bold]d[/bold]=descartar, "
                   "[bold]s[/bold]=saltar, [bold]q[/bold]=salir.\n")

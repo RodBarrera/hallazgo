@@ -1,0 +1,262 @@
+rules:
+  # Todas las reglas exigen apiVersion y kind en el documento, para no confundirse con otros YAML
+  # (CI, docker-compose, configuración de la app). Las plantillas de Helm con {{ }} no siempre se pueden leer.
+  - id: k8s-contenedor-privilegiado
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Un contenedor de Kubernetes corre en modo privilegiado: tiene acceso a todos los dispositivos del nodo.
+      Quien lo comprometa puede tomar control del nodo y, desde ahí, del clúster.
+    metadata:
+      title: Contenedor privilegiado en Kubernetes
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: "Quita privileged: true. Si necesitas una capacidad puntual, agrégala en capabilities.add."
+      references: ["https://kubernetes.io/docs/concepts/security/pod-security-standards/"]
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern: "privileged: true"
+
+  - id: k8s-escalada-de-privilegios
+    languages: [yaml]
+    severity: INFO
+    message: >-
+      Un contenedor permite explícitamente la escalada de privilegios (allowPrivilegeEscalation: true): un proceso
+      puede ganar más privilegios que su padre, por ejemplo con binarios setuid.
+    metadata:
+      title: Escalada de privilegios permitida en Kubernetes
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: Usa allowPrivilegeEscalation false en el securityContext del contenedor.
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern: "allowPrivilegeEscalation: true"
+
+  - id: k8s-corre-como-root
+    languages: [yaml]
+    severity: INFO
+    message: El contenedor o el pod se ejecuta explícitamente como root (runAsUser 0 o runAsNonRoot false).
+    metadata:
+      title: Contenedor que corre como root en Kubernetes
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: Usa runAsNonRoot true y un runAsUser distinto de 0 (por ejemplo 10001).
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern-either:
+          - pattern: "runAsUser: 0"
+          - pattern: "runAsNonRoot: false"
+
+  - id: k8s-espacio-del-host
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      El pod comparte la red, los procesos o la memoria compartida del nodo (hostNetwork, hostPID, hostIPC).
+      Puede ver el tráfico y los procesos de otros pods y servicios del nodo.
+    metadata:
+      title: Pod que comparte espacios de nombres del nodo
+      cwe: ["CWE-668: Exposure of Resource to Wrong Sphere"]
+      confidence: HIGH
+      category: iac
+      remediation: Quita hostNetwork, hostPID y hostIPC; expón el servicio con un Service en lugar de la red del nodo.
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern-either:
+          - pattern: "hostNetwork: true"
+          - pattern: "hostPID: true"
+          - pattern: "hostIPC: true"
+
+  - id: k8s-hostpath-sensible
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      El pod monta una ruta sensible del nodo (/, /etc, /var/run/docker.sock, /proc, /root, /var/lib/kubelet…).
+      Quien comprometa el contenedor puede leer credenciales del nodo o controlar el motor de contenedores.
+    metadata:
+      title: Montaje de una ruta sensible del nodo
+      cwe: ["CWE-668: Exposure of Resource to Wrong Sphere"]
+      confidence: HIGH
+      category: iac
+      remediation: Usa volúmenes persistentes, ConfigMaps o Secrets en lugar de hostPath; si es inevitable, móntalo con readOnly true y la ruta más acotada posible.
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern-inside: |
+          hostPath:
+            ...
+      - pattern: "path: $P"
+      - metavariable-regex:
+          metavariable: $P
+          regex: ^["']?(/|/etc.*|/root.*|/proc.*|/sys.*|/boot.*|/dev.*|/var/run.*|/run.*|/var/lib/kubelet.*|/var/lib/docker.*|/var/log)/?["']?$
+
+  - id: k8s-capacidades-peligrosas
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      El contenedor agrega capacidades del kernel peligrosas (SYS_ADMIN, ALL, SYS_PTRACE, SYS_MODULE…), que
+      permiten escapar del contenedor o espiar otros procesos.
+    metadata:
+      title: Capacidades del kernel peligrosas en Kubernetes
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      confidence: HIGH
+      category: iac
+      remediation: Usa capabilities.drop ["ALL"] y agrega solo las estrictamente necesarias (por ejemplo NET_BIND_SERVICE).
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern: "add: [..., $C, ...]"
+      - focus-metavariable: $C
+      - metavariable-regex:
+          metavariable: $C
+          regex: ^["']?(SYS_ADMIN|ALL|SYS_PTRACE|SYS_MODULE|DAC_READ_SEARCH|NET_ADMIN|BPF|SYS_RAWIO)["']?$
+
+  - id: k8s-secreto-en-env
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Una contraseña, token o clave queda escrita directamente en el manifiesto (env value). Queda en el
+      repositorio y visible para quien pueda leer el Deployment.
+    metadata:
+      title: Credencial escrita en un manifiesto de Kubernetes
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Guarda la credencial en un Secret (o en un gestor externo) y referénciala con valueFrom.secretKeyRef.
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern: |
+          - name: $N
+            value: $V
+      - metavariable-regex:
+          metavariable: $N
+          regex: (?i).*(passw|secret|token|api_?key|private_?key|access_?key|credential).*
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(?!["']?(\{\{|\$|<|changeme|example|your|replace|todo|[A-Z0-9_]+["']?$|$)).{3,}
+
+  - id: k8s-secret-en-el-repositorio
+    languages: [yaml]
+    severity: INFO
+    message: >-
+      Un objeto Secret con valores escritos se guarda en el repositorio (los valores en base64 no están cifrados).
+      Si son credenciales reales o predeterminadas, cualquiera que lea el repositorio las conoce.
+    metadata:
+      title: Secret de Kubernetes con valores en el repositorio
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      confidence: LOW
+      category: iac
+      remediation: No guardes Secrets con valores en git; genera el valor al instalar (Helm con randAlphaNum, Sealed Secrets, External Secrets).
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: Secret
+          ...
+      - pattern-either:
+          - pattern-inside: |
+              stringData:
+                ...
+          - pattern-inside: |
+              data:
+                ...
+      - pattern: "$KEY: $VAL"
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(?!(stringData|data)$).+
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^(?!["']?(\{\{|\$|$)).{3,}
+
+  - id: k8s-imagen-sin-version
+    languages: [yaml]
+    severity: INFO
+    message: El contenedor usa una imagen con la etiqueta latest o sin etiqueta; cada despliegue puede usar una imagen distinta.
+    metadata:
+      title: Imagen sin versión fija en Kubernetes
+      cwe: ["CWE-1357: Reliance on Insufficiently Trustworthy Component"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Fija una versión y, mejor aún, el digest (imagen:1.2.3@sha256:…).
+    patterns:
+      - pattern-inside: |
+          apiVersion: $API
+          ...
+          kind: $KIND
+          ...
+      - pattern: "image: $I"
+      - metavariable-regex:
+          metavariable: $I
+          # latest explícito, o sin etiqueta si viene de un registro (con /); "image: adservice" suele ser un
+          # nombre que skaffold o kustomize reemplazan al desplegar
+          regex: ^["']?([^:@{$"'/]+/[^:@{$"']+|[^@{$"']+:latest)["']?$
+
+  - id: k8s-rbac-comodin
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Un Role o ClusterRole da permiso "*" (todos los verbos o todos los recursos). Quien obtenga el token de esa
+      cuenta de servicio puede hacer cualquier cosa en el clúster o el namespace.
+    metadata:
+      title: Permisos RBAC con comodín
+      cwe: ["CWE-269: Improper Privilege Management"]
+      confidence: HIGH
+      category: iac
+      remediation: Enumera solo los recursos y verbos que el componente necesita (por ejemplo get, list y watch sobre pods).
+    patterns:
+      - pattern-inside: |
+          kind: $KIND
+          ...
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: ^(Cluster)?Role$
+      - pattern-either:
+          - pattern: 'verbs: [..., "*", ...]'
+          - pattern: 'resources: [..., "*", ...]'
+
+  - id: k8s-cluster-admin
+    languages: [yaml]
+    severity: WARNING
+    message: Se asigna el rol cluster-admin (control total del clúster) mediante un ClusterRoleBinding.
+    metadata:
+      title: Asignación del rol cluster-admin
+      cwe: ["CWE-269: Improper Privilege Management"]
+      confidence: MEDIUM
+      category: iac
+      remediation: Crea un ClusterRole con los permisos mínimos y asígnalo en lugar de cluster-admin.
+    patterns:
+      - pattern-inside: |
+          kind: ClusterRoleBinding
+          ...
+      - pattern: |
+          roleRef:
+            ...
+            name: cluster-admin

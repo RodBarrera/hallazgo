@@ -133,7 +133,7 @@ hallazgo version
 hallazgo --help
 ```
 
-✅ Deberías ver `Hallazgo 0.7.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
+✅ Deberías ver `Hallazgo 0.8.0` y la lista de comandos: `init`, `scan`, `hallazgos`, `triage`, `cvss`, `editar`, `report`, `cve`, `status`, `conocidas` y `contacto`.
 
 ### (Opcional) Ejecutar los tests
 
@@ -190,7 +190,7 @@ cd ~/hallazgo-trabajo
 hallazgo scan ~/Documents/hallazgo/tests/fixtures
 ```
 
-✅ Deberías ver un resumen con **58 candidatos** en Python, PHP, JavaScript, Go y Java (10 de ellos entre archivos) y una tabla como esta:
+✅ Deberías ver un resumen con **59 candidatos** en Python, PHP, JavaScript, Go y Java (10 de ellos entre archivos), **28 de configuración (IaC)** y una tabla como esta:
 
 ```
 ┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
@@ -225,6 +225,12 @@ Si el panel muestra **"Validados en el código"**, Hallazgo descartó flujos en 
 la entrada antes de usarla (por ejemplo, `if (!is_numeric($id)) exit;`). Para verlos, con la
 validación encontrada y su línea: `hallazgo hallazgos --validados`. Si alguna no te convence, repite
 el escaneo con `--sin-validaciones` y revísala en el triage.
+
+Los hallazgos de **configuración de despliegue (IaC)** (Dockerfile, docker-compose, Kubernetes) salen en un
+cuadro aparte. Casi nunca son material para un CVE: lo son solo si es la configuración oficial que el
+proyecto publica (su imagen en Docker Hub, su chart de Helm, el manifiesto de instalación de la
+documentación) y deja expuesto a quien la usa tal cual. Si es un ejemplo o un entorno de desarrollo,
+repórtalo al proyecto como una mejora, no como una vulnerabilidad.
 
 Para ver de nuevo el último resultado: `hallazgo hallazgos`
 

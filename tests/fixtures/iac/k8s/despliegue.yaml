@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    spec:
+      hostNetwork: true # VULN
+      containers:
+        - name: web
+          image: nginx:latest # VULN
+          securityContext:
+            privileged: true # VULN
+            allowPrivilegeEscalation: true # VULN
+            runAsUser: 0 # VULN
+            capabilities:
+              add: ["NET_BIND_SERVICE", "SYS_ADMIN"] # VULN
+          env:
+            - name: DB_PASSWORD # VULN
+              value: "supersecreto123"
+            - name: DB_PASSWORD_REF # SEGURO
+              valueFrom:
+                secretKeyRef:
+                  name: db
+                  key: password
+            - name: LOG_LEVEL # SEGURO
+              value: "info"
+      volumes:
+        - name: socket
+          hostPath:
+            path: /var/run/docker.sock # VULN
+        - name: datos
+          hostPath:
+            path: /srv/datos-app # SEGURO
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: todo
+rules:
+  - apiGroups: ["*"]
+    resources: ["pods"] # SEGURO
+    verbs: ["*"] # VULN
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: web-admin
+roleRef: # VULN
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db
+stringData:
+  password: "hunter2-predeterminada" # VULN

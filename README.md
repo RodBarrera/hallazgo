@@ -45,6 +45,7 @@ flowchart LR
 ## Características
 
 - **Análisis estático (SAST)** con reglas Semgrep propias para Python, PHP, JavaScript/TypeScript, Go y Java, etiquetadas con CWE.
+- **Configuración de despliegue (IaC):** Dockerfile, docker-compose y Kubernetes (contenedores privilegiados o como root, socket de Docker, `hostPath`, credenciales escritas, `curl | sh`, RBAC con comodines…), en un cuadro aparte porque rara vez son material para un CVE.
 - **Reconoce validaciones:** descarta los flujos en los que el código valida la entrada antes de usarla (`is_numeric`, listas permitidas, `class_exists`, expresiones regulares ancladas, guardias con `exit` o `return`) y los deja a la vista con `hallazgo hallazgos --validados`, con la línea de la validación.
 - **Alcanzabilidad:** cada candidato indica si se llega a él desde una entrada pública sin iniciar sesión, solo con sesión, o desde ninguna entrada reconocida. Reconoce archivos PHP, rutas de Flask, FastAPI, Django, Express y controladores de Odoo, y la autenticación por decoradores, middleware, llamadas de verificación y el firewall de GLPI. Muestra el camino, por ejemplo `GET /indirecto → procesar → aquí`, y lo usa para sugerir el vector CVSS.
 - **Análisis entre archivos:** sigue la entrada del usuario a través de `include`/`require` en PHP y hasta funciones peligrosas definidas en otro archivo (PHP, Python, JavaScript, Go y Java), incluso cadenas de dos funciones. Cada hallazgo indica dónde se lee la entrada y por qué función pasa.
@@ -145,13 +146,15 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 
 | Objetivo | Lenguaje | Candidatos | Observaciones |
 | --- | --- | --- | --- |
-| Apps de prueba del proyecto | Python, PHP, JS, Go, Java | 56 | 100 % de las fallas plantadas detectadas (46 en un archivo y 10 entre archivos), 0 falsos positivos en los 35 casos seguros. Alcance: 32 de 32 casos correctos en 9 frameworks. Validaciones: 23 de 23 casos seguros descartados y 35 de 35 vulnerables detectados |
+| Apps de prueba del proyecto | Python, PHP, JS, Go, Java, IaC | 84 | 100 % de las fallas plantadas detectadas (46 en un archivo, 10 entre archivos y 28 de configuración), 0 falsos positivos en los 63 casos seguros. Alcance: 32 de 32 casos correctos en 9 frameworks. Validaciones: 23 de 23 casos seguros descartados y 35 de 35 vulnerables detectados |
 | [GLPI](https://github.com/glpi-project/glpi) (v0.6) | PHP | 139 | Bajó de 150: el `class_exists` de `ajax/cable.php` se reconoce como validación y varias conversiones `(int)` como sanitizadores. Alcance: 97 con login, 1 público (`front/css.php`) y 41 sin entrada reconocida; el firewall de GLPI 11 exige sesión por defecto. Escaneo de unos 5 minutos |
 | [DVWA](https://github.com/digininja/DVWA) (v0.6) | PHP | 32 | Bajó de 34: ya no marca `exec/impossible.php`, que valida cada octeto con `is_numeric`. Ningún candidato en los archivos `impossible.php`. Alcance: 31 con login y 1 público (`instructions.php`) |
 | [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | TypeScript | 24 | Detecta la inyección SQL del login, los `$where` de MongoDB, `eval` y una clave privada embebida |
 | [OWASP NodeGoat](https://github.com/OWASP/NodeGoat) | JavaScript | 4 | Todos reales: `eval` y redirección abierta |
 | [GoVWA](https://github.com/0c34/govwa) (v0.7) | Go | 6 | Todos reales: la inyección SQL de `sqli2` (la consulta está en otro archivo) y los 5 XSS con `template.HTML`. Alcance: los 6 detrás de `mw.AuthCheck` |
 | [java-sec-code](https://github.com/JoyChou93/java-sec-code) (v0.7) | Java | 70 | Comandos, SpEL, deserialización (Shiro, SnakeYAML, ObjectInputStream), JDBC, MyBatis `${}`, SSRF, XXE y redirecciones. Alcance: 61 detrás de Spring Security (`anyRequest().authenticated()`). Falsos positivos conocidos: las variantes "sec" que validan con funciones propias (`SecurityUtil.pathFilter`) o evalúan SpEL con `SimpleEvaluationContext` |
+| [kubernetes-goat](https://github.com/madhuakula/kubernetes-goat) (v0.8) | Kubernetes, Dockerfile | 80 | Vulnerable a propósito: `hostPath` a `/` y al socket de Docker, contenedores privilegiados, `hostPID`/`hostNetwork`, RBAC con `"*"` y `cluster-admin` |
+| [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo) (v0.8) | Kubernetes, Dockerfile | 16 | Manifiestos endurecidos: ninguno en Kubernetes. Los 16 son informativos (imágenes sin `USER` o distroless sin versión) |
 | [OWASP WebGoat](https://github.com/WebGoat/WebGoat) (v0.7) | Java | 90 | 27 de código (inyección SQL de las lecciones, SSRF, recorrido de directorios, XXE, deserialización); el resto son secretos de ejemplo de las lecciones |
 | [PyGoat](https://github.com/adeyosemanputra/pygoat) | Python | 29 | La mayoría son `debug=True`, que se marcan como informativos |
 
@@ -174,7 +177,7 @@ y mide qué detecta Hallazgo y cuánto ruido genera. Línea base de la versión 
 - [x] Alcanzabilidad desde entradas públicas: rutas HTTP, controladores y autenticación (v0.5)
 - [x] Reconocer validaciones (`is_numeric`, `class_exists`, listas permitidas, guardias) para bajar los falsos positivos (v0.6)
 - [x] Reglas para Go y Java, con análisis entre archivos, alcance (gin, net/http, Spring Security) y validaciones (v0.7)
-- [ ] Reglas de IaC: Dockerfile, Kubernetes
+- [x] Reglas de IaC: Dockerfile, docker-compose y Kubernetes (v0.8)
 - [ ] Interfaz de triage con Textual
 - [ ] Publicación en PyPI
 
@@ -209,7 +212,8 @@ in source code and turns every human-confirmed finding into a coordinated disclo
 a maintainer report (ISO/IEC 29147 style, Spanish or English), a CVE JSON 5.1 draft for the CNA,
 SARIF output for CI, and a disclosure tracker with a 90-day deadline and follow-up reminders.
 
-Rules cover Python, PHP, JavaScript/TypeScript, Go and Java. It follows user input across files (PHP includes and functions defined elsewhere) and tells you, for each
+Rules cover Python, PHP, JavaScript/TypeScript, Go and Java, plus Dockerfile, docker-compose and Kubernetes
+misconfigurations (reported separately). It follows user input across files (PHP includes and functions defined elsewhere) and tells you, for each
 finding, whether it is reachable from a public HTTP entry point without logging in (Flask, FastAPI, Django,
 Express, Odoo, plain PHP pages, Go routers and Spring), so the most exposed issues come first. Flows where the code validates the input first (`is_numeric`,
 allow-lists, anchored regexes, early-exit guards) are set aside and listed with the evidence.

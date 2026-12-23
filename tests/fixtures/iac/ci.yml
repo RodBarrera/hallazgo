@@ -1,0 +1,9 @@
+# No es un manifiesto de Kubernetes: ninguna regla debe marcarlo
+name: ci
+jobs:
+  build:
+    privileged: true # SEGURO
+    image: ubuntu:latest # SEGURO
+    env:
+      - name: DB_PASSWORD # SEGURO
+        value: "solo-para-pruebas"

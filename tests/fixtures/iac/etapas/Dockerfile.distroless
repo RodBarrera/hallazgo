@@ -1,0 +1,7 @@
+FROM golang:1.22 AS compilacion
+RUN go build -o /x .
+# SEGURO
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=compilacion /x /x
+# SEGURO
+ENTRYPOINT ["/x"]
